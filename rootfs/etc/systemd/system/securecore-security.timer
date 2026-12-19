@@ -1,0 +1,11 @@
+[Unit]
+Description=SecureCore Automatic Security Monitoring
+
+[Timer]
+OnBootSec=10s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+Unit=securecore-security.service
+
+[Install]
+WantedBy=timers.target

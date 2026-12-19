@@ -1,0 +1,10 @@
+[Unit]
+Description=SecureCore Security Data Collector
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/securecore-security-collect
+TimeoutStartSec=60
+UMask=0027

@@ -1,0 +1,61 @@
+server {
+    listen 80;
+    server_name localhost 127.0.0.1;
+    return 403;
+}
+
+server {
+    listen 127.0.0.1:443 ssl;
+    server_name localhost 127.0.0.1;
+
+    ssl_certificate /etc/nginx/securecore-tls/server.crt;
+    ssl_certificate_key /etc/nginx/securecore-tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    root /var/www/securecore;
+
+    access_log /var/log/nginx/securecore_access.log;
+    error_log /var/log/nginx/securecore_error.log;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+
+    location = / {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/dashboard.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    location = /index.html {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/dashboard.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    location = /login.php {
+        limit_req zone=securecore_login burst=5 nodelay;
+        limit_req_status 429;
+
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    location = /api/status.php {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/status-gate.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    location = /css/style.css {
+        try_files $uri =404;
+    }
+
+    location = /js/app.js {
+        try_files $uri =404;
+    }
+
+    location / {
+        return 404;
+    }
+}

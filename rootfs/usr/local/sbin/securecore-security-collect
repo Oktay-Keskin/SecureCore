@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+
+import json
+import os
+import grp
+import tempfile
+import subprocess
+from datetime import datetime, timezone
+
+def run(command):
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=10,
+        env={**os.environ, "LC_ALL": "C"}
+    ).stdout.strip()
+
+firewall = run([
+    "/usr/sbin/ufw", "status", "verbose"
+])
+
+ssh_config = run([
+    "/usr/sbin/sshd", "-T"
+])
+
+ssh_keys = [
+    "permitrootlogin",
+    "passwordauthentication",
+    "pubkeyauthentication",
+    "kbdinteractiveauthentication"
+]
+
+ssh = {}
+
+for line in ssh_config.splitlines():
+    key, _, value = line.partition(" ")
+    if key in ssh_keys:
+        ssh[key] = value
+
+ports = run([
+    "/usr/bin/ss", "-H", "-lntu"
+])
+
+failed = run([
+    "/usr/bin/systemctl",
+    "--failed",
+    "--no-legend",
+    "--plain",
+    "--no-pager"
+])
+
+data = {
+    "firewall_active": firewall.startswith("Status: active"),
+    "firewall_rules": firewall,
+    "ssh": ssh,
+    "listening_ports": ports.splitlines(),
+    "failed_units": failed.splitlines(),
+    "timestamp": datetime.now(timezone.utc).isoformat()
+}
+
+directory = "/var/lib/securecore"
+
+with tempfile.NamedTemporaryFile(
+    mode="w",
+    dir=directory,
+    delete=False
+) as output:
+    json.dump(data, output, indent=4)
+    temp_path = output.name
+
+os.chown(temp_path, 0, grp.getgrnam("www-data").gr_gid)
+os.chmod(temp_path, 0o640)
+os.replace(temp_path, directory + "/security.json")
+
+print("SecureCore security data collected successfully.")
