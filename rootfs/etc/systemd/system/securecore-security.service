@@ -5,6 +5,9 @@ Description=SecureCore Security Data Collector
 Type=oneshot
 User=root
 Group=root
+# Panelden gelen tarama isteğini (varsa) önce sil: securecore-scan.path aynı istek için
+# tekrar tetiklemesin. "-" = dosya yoksa hata sayılmaz.
+ExecStartPre=-/usr/bin/rm -f /var/lib/securecore/requests/scan
 ExecStart=/usr/local/sbin/securecore-security-collect
 TimeoutStartSec=60
 UMask=0027

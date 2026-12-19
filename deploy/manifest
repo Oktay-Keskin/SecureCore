@@ -15,7 +15,7 @@
 #   action  değişiklik olursa yapılacak işlem:
 #             none     hiçbir şey (PHP kodu: opcache zaman damgasıyla yeniler)
 #             nginx    nginx -t, başarılıysa reload
-#             systemd  daemon-reload (+ değişen timer'ı restart)
+#             systemd  daemon-reload (+ değişen timer/path restart; ilk kez kurulan enable --now)
 #             sshd     sshd -t; ASLA reload/restart edilmez, sadece uyarı
 #             php-fpm  php-fpm8.5 -t, başarılıysa reload
 #             runtime  (sadece d) çalışma zamanı verisi; içerik taranmaz
@@ -30,8 +30,12 @@ d /etc/securecore                                        root  www-data 0750 non
 f /etc/securecore/auth.php                               root  www-data 0640 none
 f /etc/securecore/guard.php                              root  www-data 0640 none
 f /etc/securecore/dashboard.php                          root  www-data 0640 none
-f /etc/securecore/status-gate.php                        root  www-data 0640 none
 f /etc/securecore/logout.php                             root  www-data 0640 none
+d /etc/securecore/api                                    root  www-data 0750 none
+f /etc/securecore/api/status.php                         root  www-data 0640 none
+f /etc/securecore/api/logs.php                           root  www-data 0640 none
+f /etc/securecore/api/scan.php                           root  www-data 0640 none
+x /etc/securecore/status-gate.php                        -     -        -    none
 d /etc/securecore/lib                                    root  www-data 0750 none
 f /etc/securecore/lib/audit.php                          root  www-data 0640 none
 f /etc/securecore/lib/throttle.php                       root  www-data 0640 none
@@ -45,11 +49,14 @@ f /etc/securecore/lib/security.php                       root  www-data 0640 non
 d /var/www/securecore                                    root  www-data 0750 none
 d /var/www/securecore/css                                root  www-data 0750 none
 d /var/www/securecore/js                                 root  www-data 0750 none
+d /var/www/securecore/errors                             root  www-data 0750 none
 f /var/www/securecore/index.html                         root  www-data 0640 none
 f /var/www/securecore/login.php                          root  www-data 0640 none
 f /var/www/securecore/css/style.css                      root  www-data 0640 none
+f /var/www/securecore/css/auth.css                       root  www-data 0640 none
+f /var/www/securecore/errors/429.html                    root  www-data 0640 none
 f /var/www/securecore/js/app.js                          root  www-data 0640 none
-# Eski API kodu web kökündeydi; artık /etc/securecore/status-gate.php + lib/ (web kökü dışında).
+# Eski API kodu web kökündeydi; artık /etc/securecore/api/ + lib/ (web kökü dışında).
 # Önce dosya, sonra boş dizin kaldırılır. assets/ hiç kullanılmayan boş bir dizindi.
 x /var/www/securecore/api/status.php                     -     -        -    none
 x /var/www/securecore/api                                -     -        -    none
@@ -58,8 +65,11 @@ x /var/www/securecore/assets                             -     -        -    non
 # --- Güvenlik toplayıcısı (root çalışır, çıktıyı www-data okur)
 f /usr/local/sbin/securecore-security-collect            root  root     0750 none
 d /var/lib/securecore                                    root  www-data 0750 runtime
+# Panelin tarama isteği bıraktığı yer: www-data dosya oluşturabilir (w+x) ama listeleyemez (r yok)
+d /var/lib/securecore/requests                           root  www-data 0730 runtime
 f /etc/systemd/system/securecore-security.service        root  root     0644 systemd
 f /etc/systemd/system/securecore-security.timer          root  root     0644 systemd
+f /etc/systemd/system/securecore-scan.path               root  root     0644 systemd
 
 # --- nginx
 f /etc/nginx/conf.d/securecore-rate-limit.conf           root  root     0644 nginx

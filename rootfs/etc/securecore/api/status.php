@@ -44,7 +44,7 @@ try {
             'failed_logins'   => $logins['failed_24h'],
         ],
         'timestamp' => date('c'),
-    ], JSON_UNESCAPED_SLASHES);
+    ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 } catch (Throwable $e) {
     error_log('SecureCore status error: ' . $e->getMessage());

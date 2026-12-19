@@ -22,7 +22,8 @@
         "ssh":       { "unit": "ssh.socket",                "description": "Remote management",  "active": "active", "substate": "running" },
         "ufw":       { "unit": "ufw.service",               "description": "Firewall",           "active": "active", "substate": "exited" },
         "cockpit":   { "unit": "cockpit.socket",            "description": "Management console", "active": "active", "substate": "listening" },
-        "collector": { "unit": "securecore-security.timer", "description": "Security collector", "active": "active", "substate": "waiting" }
+        "collector": { "unit": "securecore-security.timer", "description": "Security collector", "active": "active", "substate": "waiting" },
+        "scan":      { "unit": "securecore-scan.path",      "description": "On-demand scan trigger", "active": "active", "substate": "waiting" }
     },
     "security": {
         "status": "fresh",
@@ -81,6 +82,6 @@
         "total": 4,
         "issues": 0
     },
-    "stats": { "departments": 4, "services_active": 7, "services_total": 7, "failed_logins": 2 },
+    "stats": { "departments": 4, "services_active": 8, "services_total": 8, "failed_logins": 2 },
     "timestamp": "2026-12-19T19:10:12+03:00"
 }

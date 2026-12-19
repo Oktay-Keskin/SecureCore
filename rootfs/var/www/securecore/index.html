@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{CSRF_TOKEN}}" />
   <title>SecureCore IT Management Portal</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
@@ -11,27 +12,26 @@
 
   <div class="layout">
     <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-logo">SC</div>
-        <div>
-          <h2>SecureCore</h2>
-          <p>Operations Center</p>
+      <div>
+        <div class="brand">
+          <div class="brand-logo">SC</div>
+          <div>
+            <h2>SecureCore</h2>
+            <p>Operations Center</p>
+          </div>
         </div>
+
+        <nav class="nav-menu" id="navMenu">
+          <a href="#dashboard" data-view="dashboard" class="active">Dashboard</a>
+          <a href="#users" data-view="users">Users</a>
+          <a href="#departments" data-view="departments">Departments</a>
+          <a href="#security" data-view="security">Security</a>
+          <a href="#logs" data-view="logs">Logs</a>
+        </nav>
       </div>
 
-      <nav class="nav-menu">
-        <a href="#" class="active">Dashboard</a>
-        <a href="#">Systems</a>
-        <a href="#">Users</a>
-        <a href="#">Departments</a>
-        <a href="#">Services</a>
-        <a href="#">Security</a>
-        <a href="#">Logs</a>
-        <a href="#">Settings</a>
-      </nav>
-
       <div class="sidebar-footer">
-        <p>Version 1.0</p>
+        <p>Version 1.1</p>
         <small>SecureCore Lab</small>
       </div>
     </aside>
@@ -40,13 +40,13 @@
       <header class="topbar">
         <div>
           <h1>SecureCore IT Management Portal</h1>
-          <p>Infrastructure deployed. Monitoring active.</p>
+          <p id="hostInfo">Connecting…</p>
         </div>
 
         <div class="topbar-right">
-          <div class="status-pill">
+          <div class="status-pill" id="apiStatus" data-state="muted">
             <span class="dot"></span>
-            System Online
+            <span id="apiStatusText">Connecting…</span>
           </div>
           <div class="clock-box">
             <span id="dateText">--</span>
@@ -59,165 +59,258 @@
         </div>
       </header>
 
-      <section class="hero-card">
-        <div class="hero-text">
-          <span class="tag">COMMAND CENTER / 01</span>
-          <h2>Welcome back, {{USERNAME}}</h2>
-          <p>
-            Kullanıcı yönetimi, servis durumu, güvenlik kontrolleri ve departman
-            erişim yapısı tek panelde.
+      <!-- ============================== DASHBOARD ============================== -->
+      <section class="view" id="view-dashboard">
+        <section class="hero-card">
+          <div class="hero-text">
+            <span class="tag">COMMAND CENTER / 01</span>
+            <h2>Welcome back, {{USERNAME}}</h2>
+            <p>
+              Kullanıcı yönetimi, servis durumu, güvenlik kontrolleri ve departman
+              erişim yapısı tek panelde.
+            </p>
+            <div class="hero-buttons">
+              <button type="button" id="btnScan">Run Security Scan</button>
+              <a class="button secondary" href="#logs">View Logs</a>
+            </div>
+            <p class="action-result" id="scanResult" role="status"></p>
+          </div>
+
+          <div class="hero-stats">
+            <div class="mini-stat">
+              <h3 id="statDepartments">--</h3>
+              <p>Departments</p>
+            </div>
+            <div class="mini-stat">
+              <h3 id="statServices">--</h3>
+              <p>Active Service Units</p>
+            </div>
+            <div class="mini-stat">
+              <h3 id="statFailed">--</h3>
+              <p>Failed Logins (24h)</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="cards-grid">
+          <div class="card metric-card">
+            <div class="card-head"><h3>CPU Usage</h3><span id="cpuDetail">--</span></div>
+            <div class="metric-value" id="cpuValue">--</div>
+            <div class="progress"><div class="progress-fill cpu" id="cpuBar"></div></div>
+          </div>
+          <div class="card metric-card">
+            <div class="card-head"><h3>Memory</h3><span id="ramDetail">--</span></div>
+            <div class="metric-value" id="ramValue">--</div>
+            <div class="progress"><div class="progress-fill ram" id="ramBar"></div></div>
+          </div>
+          <div class="card metric-card">
+            <div class="card-head"><h3>Disk</h3><span id="diskDetail">--</span></div>
+            <div class="metric-value" id="diskValue">--</div>
+            <div class="progress"><div class="progress-fill disk" id="diskBar"></div></div>
+          </div>
+          <div class="card metric-card">
+            <div class="card-head"><h3>Network</h3><span id="netDetail">--</span></div>
+            <div class="metric-value" id="netValue">--</div>
+            <p class="metric-sub" id="netSub">RX · TX</p>
+          </div>
+        </section>
+
+        <section class="card chart-card">
+          <div class="card-head"><h3>Resource Analytics</h3><span id="chartStatus">Collecting data</span></div>
+          <svg class="chart" viewBox="0 0 900 180" role="img" aria-label="CPU and memory usage over time">
+            <g class="chart-grid">
+              <text x="0" y="19">100%</text><line x1="45" y1="15" x2="890" y2="15" />
+              <text x="0" y="55">75%</text><line x1="45" y1="51" x2="890" y2="51" />
+              <text x="0" y="92">50%</text><line x1="45" y1="88" x2="890" y2="88" />
+              <text x="0" y="128">25%</text><line x1="45" y1="124" x2="890" y2="124" />
+              <text x="0" y="164">0%</text><line x1="45" y1="160" x2="890" y2="160" />
+            </g>
+            <polyline class="chart-line cpu" id="cpuLine" points="" />
+            <polyline class="chart-line ram" id="ramLine" points="" />
+          </svg>
+          <div class="legend">
+            <span class="legend-cpu">● CPU Usage</span>
+            <span class="legend-ram">● Memory Usage</span>
+          </div>
+        </section>
+
+        <section class="content-grid">
+          <div class="card large-card">
+            <div class="card-head"><h3>Service Intelligence</h3><span id="servicesHead">--</span></div>
+            <ul class="service-list" id="serviceList"></ul>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Security Alerts</h3><span id="alertsHead">--</span></div>
+            <ul class="alerts" id="alertSummary"></ul>
+            <a class="card-link" href="#security">All security checks →</a>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Departments</h3><span id="deptHead">--</span></div>
+            <div class="dept-list" id="deptSummary"></div>
+            <a class="card-link" href="#departments">Folder details →</a>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Quick Actions</h3><span>Admin Tools</span></div>
+            <div class="quick-actions">
+              <button type="button" id="qaScan">Run Security Scan</button>
+              <button type="button" id="qaCockpit">Open Cockpit</button>
+              <a class="button" href="#logs">View Logs</a>
+              <a class="button" href="#users">Manage Users</a>
+            </div>
+            <p class="hint">
+              Servis yeniden başlatma gibi root gerektiren işlemler bilinçli olarak panelde yok:
+              web sürecine root yetkisi verilmez (bkz. SECURITY.md).
+            </p>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h3>Network Topology</h3><span id="topologyHead">Live</span></div>
+          <div class="topology-map" id="topologyMap">
+            <button type="button" class="topology-node" data-node="client">
+              <strong>💻 Admin Workstation</strong><small>SSH tunnel</small>
+            </button>
+            <div class="topology-link"></div>
+            <button type="button" class="topology-node" data-node="nat">
+              <strong>🌐 VirtualBox NAT</strong><small id="topoGateway">--</small>
+            </button>
+            <div class="topology-link"></div>
+            <button type="button" class="topology-node" data-node="ufw">
+              <strong>🛡 UFW Firewall</strong><small>Default deny</small>
+              <span class="topology-state" id="topoUfw">--</span>
+            </button>
+            <div class="topology-link"></div>
+            <button type="button" class="topology-node" data-node="server">
+              <strong>🖥 <span id="topoHost">Server</span></strong><small id="topoIp">--</small>
+            </button>
+            <div class="topology-link"></div>
+            <div class="topology-services" id="topologyServices"></div>
+          </div>
+          <div class="topology-details" id="topologyDetails">Select a node to view details.</div>
+        </section>
+      </section>
+
+      <!-- ============================== USERS ============================== -->
+      <section class="view" id="view-users" hidden>
+        <section class="card">
+          <div class="card-head"><h3>Identity &amp; Access</h3><span id="identityHead">--</span></div>
+          <div class="security-grid">
+            <div class="security-tile"><span class="security-icon">👥</span><p>Panel Accounts (active/total)</p><strong id="idPanelUsers">--</strong></div>
+            <div class="security-tile"><span class="security-icon">🏢</span><p>Linux Department Accounts</p><strong id="idLinuxMembers">--</strong></div>
+            <div class="security-tile"><span class="security-icon">⚠️</span><p>Mapping Issues</p><strong id="idIssues">--</strong></div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h3>Panel Accounts</h3><span>MariaDB · users</span></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Username</th><th>Role</th><th>Department</th><th>Linux account</th><th>Last login</th><th>Status</th></tr></thead>
+              <tbody id="panelUsersBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h3>Linux Department Accounts</h3><span>/etc/passwd · /etc/group</span></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Username</th><th>Department</th><th>Group</th><th>Login shell</th><th>Panel account</th></tr></thead>
+              <tbody id="linuxMembersBody"></tbody>
+            </table>
+          </div>
+          <p class="hint">Salt okunur görünüm: panel Linux hesaplarını değiştirmez.</p>
+        </section>
+      </section>
+
+      <!-- ============================== DEPARTMENTS ============================== -->
+      <section class="view" id="view-departments" hidden>
+        <section class="card">
+          <div class="card-head"><h3>Department Folders</h3><span id="foldersHead">--</span></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Department</th><th>Path</th><th>Owner:Group</th><th>Mode</th><th>setgid</th><th>Expected</th><th>Status</th></tr></thead>
+              <tbody id="foldersBody"></tbody>
+            </table>
+          </div>
+          <p class="hint">
+            Beklenen: <code>root:&lt;grup&gt; 2770</code> — sadece departman grubu okur/yazar, diğerleri hiç göremez;
+            setgid (2) sayesinde klasörde oluşturulan dosyalar otomatik olarak departman grubuna ait olur.
           </p>
-          <div class="hero-buttons">
-            <button>System Scan</button>
-            <button class="secondary">Open Reports</button>
-          </div>
-        </div>
-
-        <div class="hero-stats">
-          <div class="mini-stat">
-            <h3>4</h3>
-            <p>Departments</p>
-          </div>
-          <div class="mini-stat">
-            <h3>4</h3>
-            <p>Active Services</p>
-          </div>
-          <div class="mini-stat">
-            <h3>1</h3>
-            <p>Admin Session</p>
-          </div>
-        </div>
+        </section>
       </section>
 
-      <section class="cards-grid">
-        <div class="card metric-card">
-          <div class="card-head">
-            <h3>CPU Usage</h3>
-            <span>Live</span>
+      <!-- ============================== SECURITY ============================== -->
+      <section class="view" id="view-security" hidden>
+        <section class="card">
+          <div class="card-head"><h3>Security Center</h3><span id="securityStatus">Waiting for data</span></div>
+          <div class="security-grid">
+            <div class="security-tile"><span class="security-icon">🛡️</span><p>Firewall Protection</p><strong id="secFirewall">--</strong></div>
+            <div class="security-tile"><span class="security-icon">🔑</span><p>SSH Public Key</p><strong id="secKey">--</strong></div>
+            <div class="security-tile"><span class="security-icon">🔒</span><p>Password Login</p><strong id="secPassword">--</strong></div>
+            <div class="security-tile"><span class="security-icon">👤</span><p>Root SSH Login</p><strong id="secRoot">--</strong></div>
+            <div class="security-tile"><span class="security-icon">🌐</span><p>External Ports</p><strong id="secPorts">--</strong></div>
+            <div class="security-tile"><span class="security-icon">⚡</span><p>Failed Services</p><strong id="secFailed">--</strong></div>
           </div>
-          <div class="metric-value">22%</div>
-          <div class="progress">
-            <div class="progress-fill cpu"></div>
-          </div>
-        </div>
+          <div class="security-footer" id="securityTimestamp">Waiting for security collector…</div>
+        </section>
 
-        <div class="card metric-card">
-          <div class="card-head">
-            <h3>Memory</h3>
-            <span>Live</span>
+        <section class="content-grid two">
+          <div class="card">
+            <div class="card-head"><h3>All Security Checks</h3><span id="alertsFullHead">--</span></div>
+            <ul class="alerts" id="alertsFull"></ul>
           </div>
-          <div class="metric-value">58%</div>
-          <div class="progress">
-            <div class="progress-fill ram"></div>
+          <div class="card">
+            <div class="card-head"><h3>Authentication (24h)</h3><span>audit_logs</span></div>
+            <div class="security-grid compact">
+              <div class="security-tile"><p>Successful logins</p><strong id="loginSuccess">--</strong></div>
+              <div class="security-tile"><p>Failed logins</p><strong id="loginFailed">--</strong></div>
+              <div class="security-tile"><p>Brute-force delays</p><strong id="loginThrottled">--</strong></div>
+              <div class="security-tile"><p>Revoked sessions</p><strong id="loginRevoked">--</strong></div>
+            </div>
+            <a class="card-link" href="#logs">Open audit log →</a>
           </div>
-        </div>
-
-        <div class="card metric-card">
-          <div class="card-head">
-            <h3>Disk</h3>
-            <span>Live</span>
-          </div>
-          <div class="metric-value">41%</div>
-          <div class="progress">
-            <div class="progress-fill disk"></div>
-          </div>
-        </div>
-
-        <div class="card metric-card">
-          <div class="card-head">
-            <h3>Network</h3>
-            <span>Stable</span>
-          </div>
-          <div class="metric-value">1.2 Gbps</div>
-          <div class="progress">
-            <div class="progress-fill net"></div>
-          </div>
-        </div>
+        </section>
       </section>
 
-      <section class="content-grid">
-        <div class="card large-card">
-          <div class="card-head">
-            <h3>Service Intelligence</h3>
-            <span>Realtime Overview</span>
-          </div>
+      <!-- ============================== LOGS ============================== -->
+      <section class="view" id="view-logs" hidden>
+        <section class="card">
+          <div class="card-head"><h3>Audit Log</h3><span id="logsHead">--</span></div>
 
-          <div class="service-list">
-            <div class="service-item">
-              <div>
-                <strong>Nginx</strong>
-                <p>Web server</p>
-              </div>
-              <span class="badge ok">Active</span>
+          <form class="filters" id="logFilters">
+            <label>Action
+              <select id="logAction"><option value="">All actions</option></select>
+            </label>
+            <label>Search
+              <input id="logQuery" type="search" maxlength="100" placeholder="user, IP or details" />
+            </label>
+            <label>From <input id="logFrom" type="date" /></label>
+            <label>To <input id="logTo" type="date" /></label>
+            <div class="filter-buttons">
+              <button type="submit">Apply</button>
+              <button type="button" class="secondary" id="logReset">Reset</button>
             </div>
+          </form>
 
-            <div class="service-item">
-              <div>
-                <strong>Cockpit</strong>
-                <p>Management console</p>
-              </div>
-              <span class="badge ok">Active</span>
-            </div>
+          <p class="action-result" id="logsError" role="alert"></p>
 
-            <div class="service-item">
-              <div>
-                <strong>SSH</strong>
-                <p>Remote management</p>
-              </div>
-              <span class="badge ok">Active</span>
-            </div>
-
-            <div class="service-item">
-              <div>
-                <strong>UFW Firewall</strong>
-                <p>Access protection</p>
-              </div>
-              <span class="badge ok">Enabled</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>Departments</h3>
-            <span>Access Groups</span>
+          <div class="table-wrap">
+            <table class="data-table logs">
+              <thead><tr><th>#</th><th>Time</th><th>Action</th><th>User</th><th>Attempted</th><th>IP</th><th>Details</th></tr></thead>
+              <tbody id="logsBody"></tbody>
+            </table>
           </div>
 
-          <div class="dept-list">
-            <div class="dept">IT</div>
-            <div class="dept">HR</div>
-            <div class="dept">Finance</div>
-            <div class="dept">Management</div>
+          <div class="pager">
+            <button type="button" class="secondary" id="logsPrev">← Newer</button>
+            <span id="logsPageInfo">--</span>
+            <button type="button" class="secondary" id="logsNext">Older →</button>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>Security Alerts</h3>
-            <span>Today</span>
-          </div>
-
-          <ul class="alerts">
-            <li>SSH public-key authentication active</li>
-            <li>Password login disabled</li>
-            <li>Root SSH login disabled</li>
-            <li>Firewall rules successfully applied</li>
-          </ul>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>Quick Actions</h3>
-            <span>Admin Tools</span>
-          </div>
-
-          <div class="quick-actions">
-            <button>Restart Nginx</button>
-            <button>Open Cockpit</button>
-            <button>View Logs</button>
-            <button>Manage Users</button>
-          </div>
-        </div>
+        </section>
       </section>
     </main>
   </div>

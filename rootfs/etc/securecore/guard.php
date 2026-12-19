@@ -6,7 +6,12 @@ require_once '/etc/securecore/lib/audit.php';
 const SC_SESSION_MAX_AGE  = 3600;   // oturum en fazla 1 saat
 const SC_SESSION_IDLE_MAX = 900;    // 15 dk hareketsizlikte biter
 
-function sc_deny(bool $api, int $code = 401): never {
+/**
+ * Erişimi reddet. Sayfa isteğinde login'e yönlendirir; $expired=true ise (önceden geçerli bir
+ * oturum vardı) login sayfası "oturumunuz sona erdi" mesajını gösterir. Mesaj metni sunucuda
+ * sabittir — URL'den metin yansıtılmaz (XSS / sahte mesaj enjeksiyonu yok).
+ */
+function sc_deny(bool $api, int $code = 401, bool $expired = false): never {
     if ($api) {
         http_response_code($code);
         header('Content-Type: application/json');
@@ -16,7 +21,7 @@ function sc_deny(bool $api, int $code = 401): never {
         header('Content-Type: text/plain; charset=UTF-8');
         echo 'Service temporarily unavailable.';
     } else {
-        header('Location: /login.php', true, 302);
+        header('Location: /login.php' . ($expired ? '?expired=1' : ''), true, 302);
     }
     exit;
 }
@@ -38,8 +43,9 @@ function sc_require_admin(bool $api = false): void {
         ($now - ($_SESSION['last_activity'] ?? 0)) < SC_SESSION_IDLE_MAX;
 
     if (!$valid) {
+        $hadSession = !empty($_SESSION['user_id']);
         sc_end_session();
-        sc_deny($api);
+        sc_deny($api, 401, $hadSession);
     }
 
     // Oturumdaki bilgiye körü körüne güvenme: kullanıcı bu arada pasifleştirilmiş
@@ -84,7 +90,7 @@ function sc_require_admin(bool $api = false): void {
             error_log('SecureCore audit error: ' . $e->getMessage());
         }
         sc_end_session();
-        sc_deny($api);
+        sc_deny($api, 401, true);
     }
 
     $_SESSION['last_activity'] = $now;

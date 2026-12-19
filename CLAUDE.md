@@ -42,7 +42,9 @@ Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | `auth.php` | PDO bağlantısı, oturum ayarları, CSRF |
 | `guard.php` | `sc_require_admin()`: oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi kontrolü |
 | `dashboard.php` | `/` → `index.html` şablonu (`{{CSRF_TOKEN}}`, `{{USERNAME}}` kaçışlanarak) |
-| `status-gate.php` | `GET /api/status.php` → modülleri birleştirip JSON döner |
+| `api/status.php` | `GET /api/status.php` → modülleri birleştirip JSON döner |
+| `api/logs.php` | `GET /api/logs.php` → denetim kayıtları (sayfalama, filtre) |
+| `api/scan.php` | `POST /api/scan.php` (CSRF başlığı) → tarama isteği dosyası; `securecore-scan.path` toplayıcıyı root olarak çalıştırır |
 | `logout.php` | `POST /logout.php` (CSRF) |
 | `lib/audit.php`, `lib/throttle.php` | denetim kaydı, kullanıcı adı bazlı kademeli gecikme |
 | `lib/system.php` | CPU/RAM/disk/ağ (varsayılan rota arayüzü otomatik bulunur) |
@@ -51,7 +53,7 @@ Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | `lib/departments.php` | `/srv/securecore/<grup>` izin/setgid uyumu |
 | `lib/security.php` | `security.json` okuma + kural tabanlı uyarılar |
 
-Web kökü `/var/www/securecore/` sadece `login.php` ve statik dosyaları içerir. nginx sadece açıkça
+Web kökü `/var/www/securecore/` sadece `login.php` ve statik dosyaları (`index.html` şablonu, `css/`, `js/`, `errors/429.html`) içerir. nginx sadece açıkça
 listelenen yolları servis eder, diğer her şey 404.
 
 **Dağıtım sırası:** kod yeni bir kolona/tabloya bağlıysa önce `sudo deploy/migrate.sh`, sonra

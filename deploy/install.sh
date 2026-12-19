@@ -73,7 +73,8 @@ declare -A MANAGED_X=()        # x ile kaldırılacak yollar
 declare -A ACTIONS=()          # action -> 1 (bu çalıştırmada tetiklenen)
 declare -a CHANGED=()          # değişen hedef yollar (geri alma sırası için)
 declare -A BACKUP_OF=()        # hedef -> yedek yolu ("" = yeni oluşturuldu)
-declare -a CHANGED_TIMERS=()
+declare -a CHANGED_TIMERS=()                  # değişen tetikleyici birimler (*.timer, *.path)
+declare -A NEW_UNITS=()                       # bu çalıştırmada İLK KEZ kurulan tetikleyiciler
 N_CHANGED=0; N_SAME=0; N_UNREADABLE=0
 
 # ---------------------------------------------------------------- geri alma
@@ -282,7 +283,8 @@ install_file() {
     [[ -d $dir || -n $PREFIX ]] || die "üst dizin yok: $(dirname "$path")"
     mkdir -p "$dir"
 
-    [[ -e $dest ]] && backup "$dest"
+    local existed=0
+    [[ -e $dest ]] && { existed=1; backup "$dest"; }
 
     if [[ $same_content -eq 1 ]]; then
         apply_owner_mode "$dest" "$owner" "$group" "$mode"
@@ -293,7 +295,10 @@ install_file() {
         mv -fT "$tmp" "$dest"
     fi
     mark_changed "$dest" "$action"
-    [[ $path == *.timer ]] && CHANGED_TIMERS+=("$(basename "$path")")
+    if [[ $path == *.timer || $path == *.path ]]; then
+        CHANGED_TIMERS+=("$(basename "$path")")
+        [[ $existed -eq 0 ]] && NEW_UNITS[$(basename "$path")]=1
+    fi
     return 0
 }
 
@@ -389,8 +394,17 @@ if [[ $LIVE -eq 1 && $N_CHANGED -gt 0 ]]; then
     }
     if [[ -n ${ACTIONS[systemd]:-} ]]; then
         svc "systemd: daemon-reload" systemctl daemon-reload
+        # Değişen tetikleyici: etkinse restart. YENİ kurulan tetikleyici: enable --now (projenin kendi
+        # birimi; kurulum sonunda çalışır durumda olmalı). Var olup admin'in bilerek kapattığı bir
+        # birim ise yeniden açılmaz, sadece uyarılır.
         for t in "${CHANGED_TIMERS[@]}"; do
-            if systemctl is-enabled --quiet "$t"; then svc "systemd: $t restart" systemctl restart "$t"; fi
+            if systemctl is-enabled --quiet "$t"; then
+                svc "systemd: $t restart" systemctl restart "$t"
+            elif [[ -n ${NEW_UNITS[$t]:-} ]]; then
+                svc "systemd: $t enable --now (yeni birim)" systemctl enable --now "$t"
+            else
+                warn "$t etkin değil (dokunulmadı). Gerekirse: sudo systemctl enable --now $t"
+            fi
         done
     fi
     if [[ -n ${ACTIONS[nginx]:-} ]];   then svc "nginx: reload"      systemctl reload nginx; fi

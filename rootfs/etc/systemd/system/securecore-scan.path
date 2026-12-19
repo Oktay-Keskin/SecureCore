@@ -1,0 +1,12 @@
+[Unit]
+Description=SecureCore on-demand security scan trigger
+Documentation=file:///etc/securecore/api/scan.php
+
+# Panel (www-data) bu dosyayı bırakır; içerik okunmaz, sadece varlığı tetikler.
+# Servis başlarken dosyayı siler (ExecStartPre), böylece tek tarama çalışır.
+[Path]
+PathExists=/var/lib/securecore/requests/scan
+Unit=securecore-security.service
+
+[Install]
+WantedBy=multi-user.target

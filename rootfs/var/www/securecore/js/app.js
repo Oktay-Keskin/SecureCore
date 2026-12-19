@@ -1,875 +1,697 @@
-function updateClock() {
-    const now = new Date();
+"use strict";
+/*
+ * SecureCore panel — istemci tarafı.
+ *
+ * Kurallar (CLAUDE.md):
+ *  - Sunucudan gelen her değer DOM'a textContent ile yazılır; innerHTML kullanılmaz.
+ *  - Stil yok: sadece class / data-state / CSSOM (style.width) değişir → CSP 'unsafe-inline' gerekmez.
+ *  - Her kart kendi try/catch'iyle çizilir; eksik/bozuk alan = o kartta "--", panel çökmez.
+ *  - 401 = oturum bitti → yoklama durur, kullanıcı login'e yönlendirilir (API Offline'da beklemez).
+ *  - Test: node --test tests/frontend/*.test.mjs
+ */
 
-    document.getElementById("dateText").textContent =
-        now.toLocaleDateString("tr-TR");
+const API = { status: "/api/status.php", logs: "/api/logs.php", scan: "/api/scan.php" };
+const REFRESH_MS = 3000;
+const REQUEST_TIMEOUT_MS = 8000;
+const EXPIRED_REDIRECT_MS = 1500;
+const LOGIN_EXPIRED_URL = "/login.php?expired=1";
+const EXPIRED_MESSAGE = "Oturumunuz sona erdi, lütfen tekrar giriş yapın";
+// Cockpit, host'taki VirtualBox NAT yönlendirmesiyle (host 127.0.0.1:9090 → VM 9090) açılır.
+const COCKPIT_URL = "https://127.0.0.1:9090/";
+const CHART_POINTS = 30;
+const VIEWS = ["dashboard", "users", "departments", "security", "logs"];
 
-    document.getElementById("timeText").textContent =
-        now.toLocaleTimeString("tr-TR");
+const state = {
+    expired: false,
+    timer: 0,
+    history: { cpu: [], ram: [] },
+    logs: { page: 1, pages: 1, filters: {} },
+    lastData: null
+};
+
+/* ------------------------------------------------------------------ yardımcılar */
+
+const $ = id => document.getElementById(id);
+
+function num(v) {
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
-updateClock();
-setInterval(updateClock, 1000);
-
-const cards = document.querySelectorAll(".metric-card");
-const stats = document.querySelectorAll(".mini-stat");
-const status = document.querySelector(".status-pill");
-
-// --- Güvenli veri yardımcıları: API'de bir alan eksik/bozuksa hata atmak yerine null döner
-function num(value) {
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
+function fmt(v, suffix = "", digits = 1) {
+    const n = num(v);
+    return n === null ? "--" : n.toFixed(digits) + suffix;
 }
 
-function fmt(value, suffix = "", digits = null) {
-    const n = num(value);
-    if (n === null) return "--";
-    return (digits === null ? String(n) : n.toFixed(digits)) + suffix;
+function count(v) {
+    const n = num(v);
+    return n === null ? "--" : String(n);
 }
 
-function list(value) {
-    return Array.isArray(value) ? value : [];
+function list(v) {
+    return Array.isArray(v) ? v : [];
 }
 
-// showBar=false: bu kartta ilerleme çubuğu yok (ağ). percent null ise çubuk 0'a iner.
-function updateMetric(index, value, detail, percent, showBar = true) {
-    const card = cards[index];
+function obj(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+}
 
-    card.querySelector(".metric-value").textContent = value;
-    card.querySelector(".card-head span").textContent = detail;
+function str(v, fallback = "--") {
+    if (typeof v === "string" && v !== "") return v;
+    if (typeof v === "number" && Number.isFinite(v)) return String(v);
+    return fallback;
+}
 
-    const bar = card.querySelector(".progress-fill");
+function setText(id, text) {
+    const e = $(id);
+    if (e) e.textContent = text;
+    return e;
+}
 
-    if (!showBar) {
-        bar.parentElement.style.display = "none";
-        return;
-    }
-    const p = num(percent);
-    bar.style.transition = "width 0.7s ease";
-    bar.style.width = (p === null ? 0 : Math.max(0, Math.min(100, p))) + "%";
+function setState(e, s) {
+    if (e) e.dataset.state = s;
+    return e;
+}
+
+function el(tag, text, cls) {
+    const e = document.createElement(tag);
+    if (text !== undefined && text !== null) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+}
+
+function emptyRow(tbody, cols, text) {
+    const tr = el("tr");
+    const td = el("td", text, "empty");
+    td.setAttribute("colspan", String(cols));
+    tr.append(td);
+    tbody.replaceChildren(tr);
 }
 
 function formatUptime(seconds) {
-    if (num(seconds) === null) return "--";
-    const days = Math.floor(seconds / 86400);
-    const hours = Math.floor(seconds % 86400 / 3600);
-    const minutes = Math.floor(seconds % 3600 / 60);
-
-    return `${days}d ${hours}h ${minutes}m`;
+    const s = num(seconds);
+    if (s === null) return "--";
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return d > 0 ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
 }
 
-function setStatus(message, color) {
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.style.background = color;
-    dot.style.boxShadow = `0 0 12px ${color}`;
+const SEVERITY_STATE = { critical: "crit", warning: "warn", info: "muted", ok: "ok" };
 
-    status.replaceChildren(dot, message);
-}
+/* ------------------------------------------------------------------ oturum / API */
 
-stats[2].querySelector("p").textContent = "Failed Logins (24h)";
-stats[1].querySelector("p").textContent = "Active Service Units";
+class SessionExpired extends Error {}
 
-document.querySelector(".large-card .card-head span")
-    .textContent = "Last verified";
-
-document.querySelectorAll(".service-item .badge")
-    .forEach(el => {
-        el.textContent = "Configured";
-    });
-function updateServices(services) {
-    if (!services || typeof services !== "object") services = {};
-    updateTopology(services);
-    const keys = ["nginx", "cockpit", "ssh", "ufw"];
-    const rows = document.querySelectorAll(".service-item");
-
-    rows.forEach((row, index) => {
-        const service = services[keys[index]];
-        const badge = row.querySelector(".badge");
-        const active = service?.active === "active";
-        const unknown = !service || service.active === "unknown";
-
-        badge.textContent = unknown
-            ? "Unknown"
-            : active
-                ? (keys[index] === "ufw" ? "Unit Active" : "Active")
-                : service.active;
-
-        const color = unknown
-            ? "#94a3b8"
-            : active ? "#34d399" : "#ff4757";
-
-        badge.style.color = color;
-        badge.style.borderColor = color;
-        badge.style.background = color + "18";
-    });
-
-    const values = Object.values(services);
-    const activeCount = values.filter(
-        service => service?.active === "active"
-    ).length;
-
-    stats[1].querySelector("h3").textContent =
-        values.length ? `${activeCount}/${values.length}` : "--";
-
-    stats[1].querySelector("p").textContent = "Active Service Units";
-
-    document.querySelector(".large-card .card-head span")
-        .textContent = values.length
-            ? "Live Monitoring"
-            : "Unavailable";
-}
-const cpuHistory = [];
-const ramHistory = [];
-
-function updateChart(data) {
-    let panel = document.getElementById("liveAnalytics");
-
-    if (!panel) {
-        panel = document.createElement("section");
-        panel.id = "liveAnalytics";
-        panel.className = "card";
-        panel.style.marginBottom = "24px";
-
-        panel.innerHTML = `
-            <div class="card-head">
-                <h3>Resource Analytics</h3>
-                <span id="chartStatus">Collecting data</span>
-            </div>
-
-            <svg viewBox="0 0 900 180"
-                 style="width:100%;height:220px;margin-top:20px">
-
-                <g id="chartGrid"></g>
-
-                <polyline id="cpuLine"
-                    fill="none" stroke="#22d3ee"
-                    stroke-width="3" stroke-linejoin="round"/>
-
-                <polyline id="ramLine"
-                    fill="none" stroke="#c084fc"
-                    stroke-width="3" stroke-linejoin="round"/>
-
-            </svg>
-
-            <div style="display:flex;gap:25px">
-                <span style="color:#22d3ee">● CPU Usage</span>
-                <span style="color:#c084fc">● Memory Usage</span>
-            </div>
-        `;
-
-        document.querySelector(".cards-grid").after(panel);
-
-        document.getElementById("chartGrid").innerHTML =
-            [0, 25, 50, 75, 100].map(value => {
-                const y = 160 - value * 1.45;
-
-                return `
-                    <text x="0" y="${y + 4}"
-                        fill="#94a3b8" font-size="12">
-                        ${value}%
-                    </text>
-
-                    <line x1="45" y1="${y}"
-                        x2="890" y2="${y}"
-                        stroke="#334155"
-                        stroke-dasharray="5 5"/>
-                `;
-            }).join("");
+/** fetch + oturum kontrolü. 401 → oturum bitti akışı + SessionExpired fırlatılır. */
+async function api(url, options = {}) {
+    let res;
+    try {
+        res = await fetch(url, {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            ...options,
+            headers: { Accept: "application/json", ...(options.headers || {}) }
+        });
+    } catch (e) {
+        throw new Error("network: " + (e && e.message ? e.message : e));
     }
+    // Bu istek yoldayken başka bir istek oturumun bittiğini gördüyse, geç gelen yanıt
+    // "Oturumunuz sona erdi" mesajının üzerine yazmasın.
+    if (state.expired) throw new SessionExpired("session expired");
+    if (res.status === 401) {
+        sessionExpired();
+        throw new SessionExpired("session expired");
+    }
+    let body = null;
+    try {
+        body = await res.json();
+    } catch (e) {
+        if (res.ok) throw new Error("invalid JSON");
+    }
+    return { status: res.status, ok: res.ok, body: obj(body) };
+}
 
-    if (!data) {
-        cpuHistory.length = 0;
-        ramHistory.length = 0;
-        document.getElementById("cpuLine").setAttribute("points", "");
-        document.getElementById("ramLine").setAttribute("points", "");
-        document.getElementById("chartStatus").textContent =
-            "Connection lost";
+/** Oturum bitti: tüm yoklamayı durdur, mesajı göster, login'e git (replace → geri tuşu paneli açmaz). */
+function sessionExpired() {
+    if (state.expired) return;
+    state.expired = true;
+    clearTimeout(state.timer);
+    setText("apiStatusText", EXPIRED_MESSAGE);
+    setState($("apiStatus"), "warn");
+    setTimeout(() => window.location.replace(LOGIN_EXPIRED_URL), EXPIRED_REDIRECT_MS);
+}
+
+function csrfToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") || "" : "";
+}
+
+/* ------------------------------------------------------------------ kartlar */
+
+function updateMetric(key, value, detail, percent) {
+    setText(key + "Value", value);
+    setText(key + "Detail", detail);
+    const bar = $(key + "Bar");
+    if (bar) {
+        const p = num(percent);
+        bar.style.width = p === null ? "0%" : Math.min(100, Math.max(0, p)) + "%";
+    }
+}
+
+function renderHost(d) {
+    const host = str(d.hostname, "unknown host");
+    const ip = str(obj(d.network).ip, "no IP");
+    setText("hostInfo", `${host} · ${ip} · up ${formatUptime(d.uptime)}`);
+}
+
+function renderStats(d) {
+    const s = obj(d.stats);
+    setText("statDepartments", count(s.departments));
+    const a = num(s.services_active), t = num(s.services_total);
+    setText("statServices", a === null || t === null ? "--" : `${a}/${t}`);
+    setText("statFailed", count(s.failed_logins));
+}
+
+function renderMetrics(d) {
+    updateMetric("cpu", fmt(d.cpu, "%"), "2 vCPU", d.cpu);
+    const ramDetail = num(d.ram_used_gb) === null ? "--" : `${fmt(d.ram_used_gb, "", 2)} / ${fmt(d.ram_total_gb, " GB")}`;
+    updateMetric("ram", fmt(d.ram, "%"), ramDetail, d.ram);
+    const diskDetail = num(d.disk_used_gb) === null ? "--" : `${fmt(d.disk_used_gb)} / ${fmt(d.disk_total_gb, " GB")}`;
+    updateMetric("disk", fmt(d.disk, "%"), diskDetail, d.disk);
+}
+
+function renderNetwork(d) {
+    const n = obj(d.network);
+    setText("netDetail", str(n.interface));
+    const rx = num(n.rx_mbps), tx = num(n.tx_mbps);
+    setText("netValue", rx === null ? "--" : `${fmt(rx, "", 3)} Mbps`);
+    setText("netSub", rx === null || tx === null ? "RX · TX --" : `RX ${fmt(rx, "", 3)} · TX ${fmt(tx, "", 3)} Mbps`);
+}
+
+function renderChart(d) {
+    const h = state.history;
+    for (const k of ["cpu", "ram"]) {
+        h[k].push(num(d[k]));
+        if (h[k].length > CHART_POINTS) h[k].shift();
+    }
+    const toPoints = arr => arr
+        .map((v, i) => v === null ? null
+            : `${(45 + i * (845 / (CHART_POINTS - 1))).toFixed(1)},${(160 - Math.min(100, Math.max(0, v)) * 1.45).toFixed(1)}`)
+        .filter(Boolean)
+        .join(" ");
+    $("cpuLine").setAttribute("points", toPoints(h.cpu));
+    $("ramLine").setAttribute("points", toPoints(h.ram));
+    const partial = num(d.cpu) === null || num(d.ram) === null;
+    setText("chartStatus", partial ? "Partial data" : `Last ${h.cpu.length} samples · every ${REFRESH_MS / 1000}s`);
+}
+
+function renderServices(d) {
+    const ul = $("serviceList");
+    const items = Object.values(obj(d.services)).filter(s => s && typeof s === "object");
+    if (items.length === 0) {
+        ul.replaceChildren(el("li", "No service data", "empty"));
+        setText("servicesHead", "--");
         return;
     }
-
-    if (num(data.cpu) === null || num(data.ram) === null) {
-        document.getElementById("chartStatus").textContent = "Partial data";
-        return;
-    }
-    cpuHistory.push(data.cpu);
-    ramHistory.push(data.ram);
-
-    if (cpuHistory.length > 40) cpuHistory.shift();
-    if (ramHistory.length > 40) ramHistory.shift();
-
-    function points(values) {
-        return values.map((value, index) => {
-            const x = 890 - (values.length - 1 - index) * 845 / 39;
-            const y = 160 - Math.max(0, Math.min(100, value)) * 1.45;
-            return `${x},${y}`;
-        }).join(" ");
-    }
-
-    document.getElementById("cpuLine")
-        .setAttribute("points", points(cpuHistory));
-
-    document.getElementById("ramLine")
-        .setAttribute("points", points(ramHistory));
-
-    document.getElementById("chartStatus").textContent =
-        `LIVE • ${cpuHistory.length}/40 samples`;
+    let active = 0;
+    ul.replaceChildren(...items.map(s => {
+        const isActive = s.active === "active";
+        if (isActive) active++;
+        const li = el("li", null, "service-item");
+        const info = el("div");
+        info.append(el("strong", str(s.description, str(s.unit))), el("p", `${str(s.unit)} · ${str(s.substate, "")}`));
+        const badge = el("span", isActive ? "ACTIVE" : str(s.active, "unknown").toUpperCase(), "badge");
+        setState(badge, isActive ? "ok" : s.active === "failed" ? "crit" : "warn");
+        li.append(info, badge);
+        return li;
+    }));
+    setText("servicesHead", `${active}/${items.length} active`);
 }
-// Her kart kendi try/catch'i içinde güncellenir: bir alan eksik/bozuksa sadece o kart
-// "--" gösterir, panelin geri kalanı çalışmaya devam eder.
-const CARD_FALLBACKS = {
-    services:    () => updateServices(null),
-    chart:       () => updateChart(null),
-    security:    () => updateSecurity(null),
-    users:       () => updateUsers(null),
-    alerts:      () => updateAlerts(null),
-    departments: () => updateDepartments(null),
-    stats:       () => updateStats(null),
-    cpu:         () => updateMetric(0, "--", "Unavailable", null),
-    ram:         () => updateMetric(1, "--", "Unavailable", null),
-    disk:        () => updateMetric(2, "--", "Unavailable", null),
-    network:     () => updateMetric(3, "--", "Unavailable", null, false)
+
+function fillAlerts(ul, alerts, limit) {
+    const valid = list(alerts).filter(a => a && typeof a === "object" && typeof a.message === "string");
+    const shown = limit ? valid.slice(0, limit) : valid;
+    if (shown.length === 0) {
+        ul.replaceChildren(el("li", "No alerts", "empty"));
+        return valid;
+    }
+    ul.replaceChildren(...shown.map(a => setState(el("li", a.message), SEVERITY_STATE[a.severity] || "muted")));
+    return valid;
+}
+
+function alertHead(valid) {
+    const crit = valid.filter(a => a.severity === "critical").length;
+    const warn = valid.filter(a => a.severity === "warning").length;
+    return crit ? `${crit} critical` : warn ? `${warn} warning` : `${valid.length} checks`;
+}
+
+function renderAlerts(d) {
+    const valid = fillAlerts($("alertSummary"), d.alerts, 4);
+    setText("alertsHead", alertHead(valid));
+    fillAlerts($("alertsFull"), d.alerts, 0);
+    setText("alertsFullHead", alertHead(valid));
+}
+
+function folderState(f) {
+    if (f.exists === false) return "crit";
+    return list(f.issues).length === 0 ? "ok" : "warn";
+}
+
+function folderText(f) {
+    if (f.exists === false) return "missing";
+    const issues = list(f.issues);
+    return issues.length ? issues.join(", ") : "compliant";
+}
+
+function folderHead(folders) {
+    const c = num(folders.compliant), t = num(folders.total);
+    return c === null || t === null ? "--" : `${c}/${t} compliant`;
+}
+
+function renderDepartments(d) {
+    const folders = obj(d.folders);
+    const items = list(folders.folders).filter(f => f && typeof f === "object");
+    const box = $("deptSummary");
+    if (items.length === 0) {
+        box.replaceChildren(el("div", "No department data", "empty"));
+    } else {
+        box.replaceChildren(...items.map(f => {
+            const div = el("div", str(f.department), "dept");
+            div.append(el("small", folderText(f)));
+            return setState(div, folderState(f));
+        }));
+    }
+    setText("deptHead", folderHead(folders));
+}
+
+function renderFolders(d) {
+    const folders = obj(d.folders);
+    const items = list(folders.folders).filter(f => f && typeof f === "object");
+    setText("foldersHead", folderHead(folders));
+    const tbody = $("foldersBody");
+    if (items.length === 0) return emptyRow(tbody, 7, "No folder data");
+    tbody.replaceChildren(...items.map(f => {
+        const tr = el("tr");
+        tr.append(
+            el("td", str(f.department)),
+            el("td", str(f.path), "mono"),
+            el("td", f.owner && f.group ? `${f.owner}:${f.group}` : "--", "mono"),
+            el("td", str(f.mode), "mono"),
+            el("td", f.setgid === true ? "yes" : f.setgid === false ? "no" : "--"),
+            el("td", str(f.expected), "mono"),
+            setState(el("td", folderText(f)), folderState(f))
+        );
+        return tr;
+    }));
+}
+
+function renderIdentity(d) {
+    const id = obj(d.identity);
+    const s = obj(id.summary);
+    const pa = num(s.panel_active), pu = num(s.panel_users);
+    setText("idPanelUsers", pa === null || pu === null ? "--" : `${pa}/${pu}`);
+    setText("idLinuxMembers", count(s.linux_members));
+    const issues = num(s.issues);
+    setState(setText("idIssues", count(issues)), issues === null ? "muted" : issues ? "warn" : "ok");
+    setText("identityHead", issues === null ? "--" : issues ? `${issues} issue(s)` : "All mappings OK");
+
+    const users = list(id.panel_users).filter(u => u && typeof u === "object");
+    const ub = $("panelUsersBody");
+    if (users.length === 0) {
+        emptyRow(ub, 6, "No panel accounts");
+    } else {
+        ub.replaceChildren(...users.map(u => {
+            const ui = list(u.issues);
+            const tr = el("tr");
+            tr.append(
+                el("td", str(u.username)), el("td", str(u.role)), el("td", str(u.department)),
+                el("td", str(u.linux_username, "—"), "mono"), el("td", str(u.last_login, "never")),
+                setState(el("td", u.active === false ? "inactive" : ui.length ? ui.join(", ") : "active"),
+                    u.active === false ? "muted" : ui.length ? "warn" : "ok")
+            );
+            return tr;
+        }));
+    }
+
+    const members = list(id.linux_members).filter(m => m && typeof m === "object");
+    const mb = $("linuxMembersBody");
+    if (members.length === 0) {
+        emptyRow(mb, 5, "No Linux department accounts");
+    } else {
+        mb.replaceChildren(...members.map(m => {
+            const tr = el("tr");
+            tr.append(
+                el("td", str(m.username), "mono"), el("td", str(m.department)), el("td", str(m.group), "mono"),
+                el("td", m.login_shell === true ? "yes" : m.login_shell === false ? "no" : "--"),
+                el("td", str(m.panel_account, "—"))
+            );
+            return tr;
+        }));
+    }
+}
+
+function renderSecurity(d) {
+    const s = obj(d.security);
+    const ssh = obj(s.ssh);
+    const status = str(s.status, "unavailable");
+    const tile = (id, text, st) => setState(setText(id, text), st);
+
+    tile("securityStatus",
+        status === "fresh" ? "Live" : status === "stale" ? "Stale data" : "Collector unavailable",
+        status === "fresh" ? "ok" : status === "stale" ? "warn" : "crit");
+
+    const fw = s.firewall_active;
+    tile("secFirewall", fw === true ? "Active" : fw === false ? "Inactive" : "--",
+        fw === true ? "ok" : fw === false ? "crit" : "muted");
+
+    const key = str(ssh.pubkeyauthentication, "");
+    tile("secKey", key === "yes" ? "Enabled" : key ? "Disabled" : "--", key === "yes" ? "ok" : key ? "warn" : "muted");
+
+    const pw = str(ssh.passwordauthentication, "");
+    tile("secPassword", pw === "no" ? "Disabled" : pw ? "Enabled" : "--", pw === "no" ? "ok" : pw ? "crit" : "muted");
+
+    const root = str(ssh.permitrootlogin, "");
+    tile("secRoot", root === "no" ? "Blocked" : root || "--", root === "no" ? "ok" : root ? "warn" : "muted");
+
+    const ports = Array.isArray(s.external_ports) ? s.external_ports.filter(p => typeof p === "string") : null;
+    tile("secPorts", ports === null ? "--" : ports.join(", ") || "none", "muted");
+
+    const failed = num(s.failed_count);
+    tile("secFailed", count(failed), failed === null ? "muted" : failed ? "crit" : "ok");
+
+    const age = num(s.age_seconds);
+    setText("securityTimestamp", typeof s.timestamp === "string"
+        ? `Collector snapshot: ${s.timestamp}` + (age === null ? "" : ` (${age}s ago)`)
+        : "Waiting for security collector…");
+
+    const l = obj(d.logins);
+    setText("loginSuccess", count(l.success_24h));
+    setText("loginFailed", count(l.failed_24h));
+    setText("loginThrottled", count(l.throttled_24h));
+    setText("loginRevoked", count(l.revoked_24h));
+}
+
+function renderTopology(d) {
+    const n = obj(d.network);
+    const services = obj(d.services);
+    setText("topoHost", str(d.hostname, "Server"));
+    setText("topoIp", `${str(n.interface)} · ${str(n.ip)}`);
+    setText("topoGateway", `gateway ${str(n.gateway)}`);
+
+    const fw = obj(d.security).firewall_active;
+    setState(setText("topoUfw", fw === true ? "active" : fw === false ? "inactive" : "unknown"),
+        fw === true ? "ok" : fw === false ? "crit" : "muted");
+
+    const shown = ["nginx", "php", "mariadb", "ssh", "cockpit"].filter(k => services[k] && typeof services[k] === "object");
+    $("topologyServices").replaceChildren(...shown.map(k => {
+        const s = services[k];
+        const b = el("button", null, "topology-node");
+        b.type = "button";
+        b.dataset.node = k;
+        b.append(
+            el("strong", k),
+            el("small", str(s.unit)),
+            setState(el("span", str(s.active, "unknown"), "topology-state"),
+                s.active === "active" ? "ok" : s.active === "failed" ? "crit" : "warn")
+        );
+        return b;
+    }));
+}
+
+// Topoloji açıklamaları sabit metindir; canlı değerler tıklama anındaki son API verisinden eklenir.
+const TOPOLOGY_INFO = {
+    client: () => "Admin workstation — panel via ssh -p 2222 -L 8443:127.0.0.1:443 → https://127.0.0.1:8443. "
+        + "Every panel request therefore reaches nginx from 127.0.0.1.",
+    nat: d => "VirtualBox NAT — host 2222 → guest 22 (SSH, the only management channel), host 9090 → guest 9090 (Cockpit). "
+        + `Gateway ${str(obj(d.network).gateway)}; SSH connections arrive from 10.0.2.2.`,
+    ufw: d => "UFW — default deny incoming. External listeners: "
+        + `${list(obj(d.security).external_ports).join(", ") || "none"}. Port 80 is closed; nginx listens on 127.0.0.1:443 only.`,
+    server: d => `${str(d.hostname)} — ${str(obj(d.network).interface)} ${str(obj(d.network).ip)}, uptime ${formatUptime(d.uptime)}.`,
+    nginx: () => "nginx — HTTPS on 127.0.0.1:443 only (reachable through the SSH tunnel). Serves an explicit allow-list of paths; everything else is 404.",
+    php: () => "PHP-FPM — runs as www-data; panel code lives outside the web root (/etc/securecore). No root privileges, no sudo.",
+    mariadb: () => "MariaDB — www-data authenticates via unix_socket (no password); least-privilege grants, audit log is append-only.",
+    ssh: () => "OpenSSH — key-only authentication, root login disabled. Deploy scripts never restart it (reload only).",
+    cockpit: () => `Cockpit — management console on port 9090 (via NAT forward): ${COCKPIT_URL}`
 };
 
-function renderCards(data) {
-    const renderers = {
-        services:    () => updateServices(data.services),
-        chart:       () => updateChart(data),
-        security:    () => updateSecurity(data.security),
-        users:       () => updateUsers(data.identity),
-        alerts:      () => updateAlerts(data.alerts),
-        departments: () => updateDepartments(data.folders),
-        stats:       () => updateStats(data),
-        cpu:  () => updateMetric(0, fmt(data.cpu, "%"), "Live", data.cpu),
-        ram:  () => updateMetric(1, fmt(data.ram, "%"),
-                  `${fmt(data.ram_used_gb)}/${fmt(data.ram_total_gb)} GiB`, data.ram),
-        disk: () => updateMetric(2, fmt(data.disk, "%"),
-                  `${fmt(data.disk_used_gb)}/${fmt(data.disk_total_gb)} GiB`, data.disk),
-        network: () => {
-            const net = data.network && typeof data.network === "object" ? data.network : {};
-            updateMetric(3, fmt(net.rx_mbps, " Mbps", 3),
-                `${net.interface || "?"} · RX | TX: ${fmt(net.tx_mbps, " Mbps")}`, null, false);
-        }
-    };
+function showTopologyInfo(node) {
+    const fn = TOPOLOGY_INFO[node];
+    if (!fn) return;
+    let text;
+    try {
+        text = fn(obj(state.lastData));
+    } catch (e) {
+        text = "--";
+    }
+    setText("topologyDetails", text);
+}
 
+/* ------------------------------------------------------------------ çizim döngüsü */
+
+const CARDS = {
+    host: renderHost,
+    stats: renderStats,
+    metrics: renderMetrics,
+    network: renderNetwork,
+    chart: renderChart,
+    services: renderServices,
+    alerts: renderAlerts,
+    departments: renderDepartments,
+    folders: renderFolders,
+    identity: renderIdentity,
+    security: renderSecurity,
+    topology: renderTopology
+};
+
+// Bir kart hata verirse "--" yazılacak alanlar
+const CARD_FALLBACKS = {
+    host: ["hostInfo"],
+    stats: ["statDepartments", "statServices", "statFailed"],
+    metrics: ["cpuValue", "cpuDetail", "ramValue", "ramDetail", "diskValue", "diskDetail"],
+    network: ["netValue", "netDetail", "netSub"],
+    chart: ["chartStatus"],
+    services: ["servicesHead"],
+    alerts: ["alertsHead", "alertsFullHead"],
+    departments: ["deptHead"],
+    folders: ["foldersHead"],
+    identity: ["idPanelUsers", "idLinuxMembers", "idIssues", "identityHead"],
+    security: ["securityStatus", "secFirewall", "secKey", "secPassword", "secRoot", "secPorts", "secFailed",
+        "loginSuccess", "loginFailed", "loginThrottled", "loginRevoked"],
+    topology: ["topoIp", "topoGateway", "topoUfw"]
+};
+
+/** Her kart bağımsız çizilir. Dönen dizi: hata veren kartların adları. */
+function renderCards(data) {
     const failed = [];
-    for (const [name, render] of Object.entries(renderers)) {
+    for (const [name, fn] of Object.entries(CARDS)) {
         try {
-            render();
-        } catch (error) {
+            fn(data);
+        } catch (e) {
             failed.push(name);
-            console.warn(`SecureCore: "${name}" card could not be rendered`, error);
-            try { CARD_FALLBACKS[name](); } catch (_) { /* yedek de başarısızsa kartı olduğu gibi bırak */ }
+            console.warn(`SecureCore: "${name}" card failed:`, e && e.message ? e.message : e);
+            for (const id of CARD_FALLBACKS[name] || []) setText(id, "--");
         }
     }
     return failed;
 }
 
+function setApiStatus(text, s) {
+    setText("apiStatusText", text);
+    setState($("apiStatus"), s);
+}
+
 function renderOffline() {
-    for (const fallback of Object.values(CARD_FALLBACKS)) {
-        try { fallback(); } catch (_) { /* yoksay */ }
+    setApiStatus("API Offline", "crit");
+    for (const name of Object.keys(CARD_FALLBACKS)) {
+        if (name === "host") continue;          // son bilinen host bilgisi kalsın
+        for (const id of CARD_FALLBACKS[name]) setText(id, "--");
+    }
+    for (const k of ["cpu", "ram", "disk"]) {
+        const bar = $(k + "Bar");
+        if (bar) bar.style.width = "0%";
     }
 }
 
 async function updateDashboard() {
+    if (state.expired) return;
     try {
-        let data;
-        try {
-            const response = await fetch("/api/status.php", {
-                cache: "no-store",
-                signal: AbortSignal.timeout(5000)
-            });
-            if (!response.ok) {
-                throw new Error(`API unavailable (HTTP ${response.status})`);
-            }
-            data = await response.json();
-            if (!data || typeof data !== "object") {
-                throw new Error("API returned invalid data");
-            }
-        } catch (error) {
-            renderOffline();
-            setStatus("API Offline", "#ff4757");
-            console.error(error);
-            return;
-        }
-
-        const failed = renderCards(data);
-        if (failed.length) {
-            setStatus(`API Connected (partial: ${failed.join(", ")})`, "#fbbf24");
-        } else {
-            setStatus("API Connected", "#2bff88");
-        }
+        const res = await api(API.status);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        state.lastData = res.body;
+        const failed = renderCards(res.body);
+        if (failed.length) setApiStatus(`API Connected (partial: ${failed.join(", ")})`, "warn");
+        else setApiStatus("API Connected", "ok");
+    } catch (e) {
+        if (e instanceof SessionExpired) return;
+        console.error("SecureCore: status request failed:", e && e.message ? e.message : e);
+        renderOffline();
     } finally {
-        setTimeout(updateDashboard, 3000);
+        if (!state.expired) state.timer = setTimeout(updateDashboard, REFRESH_MS);
     }
 }
 
-updateDashboard();
+/* ------------------------------------------------------------------ Logs */
 
+function readLogFilters() {
+    return {
+        action: $("logAction").value || "",
+        q: ($("logQuery").value || "").trim(),
+        from: $("logFrom").value || "",
+        to: $("logTo").value || ""
+    };
+}
 
+async function loadLogs(page = state.logs.page) {
+    if (state.expired) return;
+    const params = new URLSearchParams({ page: String(page), per_page: "25" });
+    for (const [k, v] of Object.entries(state.logs.filters)) if (v) params.set(k, v);
 
-// SecureCore Navigation System
-
-const navigation = {
-    "Dashboard": ".topbar",
-    "Systems": ".cards-grid",
-    "Departments": ".dept-list",
-    "Services": ".service-list",
-    "Security": ".alerts"
-};
-
-const menuLinks = document.querySelectorAll(".nav-menu a");
-
-menuLinks.forEach(link => {
-    link.addEventListener("click", event => {
-        event.preventDefault();
-
-        const name = link.textContent.trim();
-        const selector = navigation[name];
-
-        if (!selector) {
-            alert(name + " module is under development.");
+    const err = $("logsError");
+    err.textContent = "";
+    try {
+        const res = await api(`${API.logs}?${params}`);
+        if (!res.ok) {
+            err.textContent = str(res.body.error, `Logs unavailable (HTTP ${res.status})`);
+            setState(err, "crit");
             return;
         }
+        renderLogs(res.body);
+    } catch (e) {
+        if (e instanceof SessionExpired) return;
+        err.textContent = "Logs unavailable (network error)";
+        setState(err, "crit");
+    }
+}
 
-        const target = document.querySelector(selector);
+function logState(action) {
+    if (/FAILED|THROTTLED|REVOKED/.test(action)) return "warn";
+    if (/SUCCESS/.test(action)) return "ok";
+    return "muted";
+}
 
-        if (!target) return;
+function renderLogs(d) {
+    const items = list(d.items).filter(r => r && typeof r === "object");
+    state.logs.page = num(d.page) || 1;
+    state.logs.pages = num(d.pages) || 1;
 
-        menuLinks.forEach(item => {
-            item.classList.remove("active");
-        });
+    const sel = $("logAction");
+    const actions = list(d.actions).filter(a => typeof a === "string");
+    if (actions.length) {
+        const current = state.logs.filters.action || "";
+        const all = el("option", "All actions");
+        all.value = "";
+        sel.replaceChildren(all, ...actions.map(a => {
+            const o = el("option", a);
+            o.value = a;
+            return o;
+        }));
+        sel.value = actions.includes(current) ? current : "";
+    }
 
-        link.classList.add("active");
+    const tbody = $("logsBody");
+    if (items.length === 0) {
+        emptyRow(tbody, 7, "No matching audit records");
+    } else {
+        tbody.replaceChildren(...items.map(r => {
+            const action = str(r.action);
+            const tr = el("tr");
+            tr.append(
+                el("td", str(r.id), "mono"),
+                el("td", str(r.created_at), "mono"),
+                setState(el("td", action, "mono"), logState(action)),
+                el("td", str(r.username, "—")),
+                el("td", str(r.username_attempted, "—")),
+                el("td", str(r.ip_address, "—"), "mono"),
+                el("td", str(r.details, ""))
+            );
+            return tr;
+        }));
+    }
+    const total = num(d.total);
+    setText("logsHead", total === null ? "--" : `${total} record(s)`);
+    setText("logsPageInfo", `Page ${state.logs.page} / ${state.logs.pages}`);
+    $("logsPrev").disabled = state.logs.page <= 1;
+    $("logsNext").disabled = state.logs.page >= state.logs.pages;
+}
 
-        const section = target.closest(".card") || target;
+/* ------------------------------------------------------------------ eylemler */
 
-        section.scrollIntoView({
-            behavior: "smooth",
-            block: "start"
-        });
-    });
-});
+async function runScan(button) {
+    const out = $("scanResult");
+    if (button) button.disabled = true;
+    try {
+        const res = await api(API.scan, { method: "POST", headers: { "X-CSRF-Token": csrfToken() } });
+        const msg = str(res.body.message, str(res.body.error, `HTTP ${res.status}`));
+        out.textContent = res.status === 202 ? `${msg}. Results appear under Security within ~30s.` : msg;
+        setState(out, res.status === 202 ? "ok" : res.status === 429 ? "warn" : "crit");
+    } catch (e) {
+        if (e instanceof SessionExpired) return;
+        out.textContent = "Scan request failed (network error)";
+        setState(out, "crit");
+    } finally {
+        if (button) setTimeout(() => { button.disabled = false; }, 5000);
+    }
+}
 
-// Cockpit Integration
+/* ------------------------------------------------------------------ gezinme */
 
-document.querySelectorAll(".quick-actions button")
-    .forEach(button => {
-        if (button.textContent.trim() === "Open Cockpit") {
-            button.addEventListener("click", () => {
-                window.open(
-                    "https://127.0.0.1:9090",
-                    "_blank",
-                    "noopener,noreferrer"
-                );
-            });
-        }
-    });
+function currentView() {
+    const v = (window.location.hash || "").replace(/^#/, "");
+    return VIEWS.includes(v) ? v : "dashboard";
+}
 
-// SecureCore Network Topology
+function showView() {
+    const view = currentView();
+    for (const v of VIEWS) {
+        const section = $("view-" + v);
+        if (section) section.hidden = v !== view;
+    }
+    for (const a of document.querySelectorAll("#navMenu a[data-view]")) {
+        const active = a.dataset.view === view;
+        a.classList.toggle("active", active);
+        if (active) a.setAttribute("aria-current", "page");
+        else a.removeAttribute("aria-current");
+    }
+    if (view === "logs") loadLogs(1);
+}
 
-function createTopology() {
-    if (document.getElementById("networkTopology")) return;
+function updateClock() {
+    const now = new Date();
+    setText("dateText", now.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
+    setText("timeText", now.toLocaleTimeString("tr-TR"));
+}
 
-    const panel = document.createElement("section");
-    panel.id = "networkTopology";
-    panel.className = "card";
-    panel.style.marginBottom = "24px";
-
-    panel.innerHTML = `
-        <div class="card-head">
-            <h3>Network Topology</h3>
-            <span>Infrastructure Map</span>
-        </div>
-
-        <div class="topology-map">
-
-            <button class="topology-node" data-node="windows">
-                <strong>💻 Windows Client</strong>
-                <small>127.0.0.1</small>
-            </button>
-
-            <div class="topology-link"></div>
-
-            <button class="topology-node" data-node="nat">
-                <strong>🌐 VirtualBox NAT</strong>
-                <small>Port Forwarding</small>
-            </button>
-
-            <div class="topology-link"></div>
-
-            <button class="topology-node" data-node="ufw">
-                <strong>🛡 UFW Firewall</strong>
-                <small>Access Control</small>
-                <span class="topology-state" data-unit="ufw">Unknown</span>
-            </button>
-
-            <div class="topology-link"></div>
-
-            <button class="topology-node" data-node="server">
-                <strong>🖥 Ubuntu Server</strong>
-                <small>10.0.2.15</small>
-            </button>
-
-            <div class="topology-link"></div>
-
-            <div class="topology-services">
-
-                <button class="topology-node" data-node="ssh">
-                    <strong>SSH</strong>
-                    <small>TCP 22</small>
-                    <span class="topology-state" data-unit="ssh">Unknown</span>
-                </button>
-
-                <button class="topology-node" data-node="nginx">
-                    <strong>Nginx</strong>
-                    <small>TCP 80</small>
-                    <span class="topology-state" data-unit="nginx">Unknown</span>
-                </button>
-
-                <button class="topology-node" data-node="cockpit">
-                    <strong>Cockpit</strong>
-                    <small>TCP 9090</small>
-                    <span class="topology-state" data-unit="cockpit">Unknown</span>
-                </button>
-
-                <button class="topology-node" data-node="php">
-                    <strong>PHP-FPM</strong>
-                    <small>Internal Unix Socket</small>
-                    <span class="topology-state" data-unit="php">Unknown</span>
-                </button>
-
-            </div>
-
-        </div>
-
-        <div class="topology-details" id="topologyDetails">
-            Select a device to view connection details.
-        </div>
-    `;
-
-    document.querySelector(".cards-grid").after(panel);
-
-    const details = {
-        windows: "Windows Client | Host management computer | Local access: 127.0.0.1",
-
-        nat: "VirtualBox NAT | SSH: 2222 → 22 | HTTP: 8080 → 80 | Cockpit: 9090 → 9090",
-
-        ufw: "UFW Firewall | Configured allowed ports: 22, 80 and 9090 TCP | Default incoming policy: deny",
-
-        server: "Ubuntu Server 26.04.1 LTS | SecureCore-SRV01 | IP: 10.0.2.15",
-
-        ssh: "OpenSSH | Guest port 22 | Host port 2222 | ED25519 authentication configured",
-
-        nginx: "Nginx Web Server | Guest port 80 | Host port 8080 | SecureCore Portal",
-
-        cockpit: "Cockpit Management Console | HTTPS | Port 9090",
-
-        php: "PHP 8.5 FPM | Internal backend | /run/php/php8.5-fpm.sock | Connected through Nginx"
+function init() {
+    const on = (id, evt, fn) => {
+        const e = $(id);
+        if (e) e.addEventListener(evt, fn);
     };
-
-    panel.querySelectorAll(".topology-node").forEach(node => {
-        node.addEventListener("click", () => {
-            panel.querySelectorAll(".topology-node").forEach(item => {
-                item.classList.remove("selected");
-            });
-
-            node.classList.add("selected");
-
-            document.getElementById("topologyDetails")
-                .textContent = details[node.dataset.node];
-        });
+    on("btnScan", "click", e => runScan(e.currentTarget));
+    on("qaScan", "click", e => runScan(e.currentTarget));
+    on("qaCockpit", "click", () => window.open(COCKPIT_URL, "_blank", "noopener,noreferrer"));
+    on("topologyMap", "click", e => {
+        const node = e.target && e.target.closest ? e.target.closest(".topology-node") : null;
+        if (node && node.dataset.node) showTopologyInfo(node.dataset.node);
     });
-}
-
-function updateTopology(services = {}) {
-    document.querySelectorAll(".topology-state").forEach(node => {
-        const unit = node.dataset.unit;
-        const state = services[unit]?.active || "unknown";
-
-        node.textContent = state === "active"
-            ? (unit === "ufw" ? "● Unit Active" : "● Active")
-            : state === "unknown" ? "● Unknown" : "● " + state;
-
-        node.style.color = state === "active"
-            ? "#34d399"
-            : state === "unknown" ? "#94a3b8" : "#ff4757";
+    on("logFilters", "submit", e => {
+        e.preventDefault();
+        state.logs.filters = readLogFilters();
+        loadLogs(1);
     });
-}
-
-createTopology();
-
-
-// SecureCore Security Center
-
-function createSecurityCenter() {
-    if (document.getElementById("securityCenter")) return;
-
-    const panel = document.createElement("section");
-    panel.id = "securityCenter";
-    panel.className = "card";
-    panel.style.marginBottom = "24px";
-
-    panel.innerHTML = `
-        <div class="card-head">
-            <h3>Security Center</h3>
-            <span id="securityStatus">Waiting for data</span>
-        </div>
-
-        <div class="security-grid">
-
-            <div class="security-tile">
-                <span class="security-icon">🛡️</span>
-                <p>Firewall Protection</p>
-                <strong id="secFirewall">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">🔑</span>
-                <p>SSH Public Key</p>
-                <strong id="secKey">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">🔒</span>
-                <p>Password Login</p>
-                <strong id="secPassword">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">👤</span>
-                <p>Root SSH Login</p>
-                <strong id="secRoot">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">🌐</span>
-                <p>Listening Sockets</p>
-                <strong id="secPorts">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">⚡</span>
-                <p>Failed Services</p>
-                <strong id="secFailed">--</strong>
-            </div>
-
-        </div>
-
-        <div class="security-footer" id="securityTimestamp">
-            Waiting for security collector...
-        </div>
-    `;
-
-    document.getElementById("networkTopology").after(panel);
-
-    navigation["Security"] = "#securityCenter";
-}
-
-function setSecurityValue(id, value, state) {
-    const element = document.getElementById(id);
-
-    const colors = {
-        good: "#34d399",
-        bad: "#ff4757",
-        info: "#38bdf8",
-        unknown: "#94a3b8"
-    };
-
-    element.textContent = value;
-    element.style.color = colors[state];
-}
-
-function updateSecurity(security) {
-    createSecurityCenter();
-
-    const status = document.getElementById("securityStatus");
-    const timestamp = document.getElementById("securityTimestamp");
-
-    if (!security || security.status !== "fresh") {
-        status.textContent = security?.status === "stale"
-            ? "DATA STALE" : "UNAVAILABLE";
-
-        status.style.color = "#fbbf24";
-
-        [
-            "secFirewall", "secKey", "secPassword",
-            "secRoot", "secPorts", "secFailed"
-        ].forEach(id => {
-            setSecurityValue(id, "UNKNOWN", "unknown");
-        });
-
-        timestamp.textContent = "Security data unavailable or outdated.";
-        return;
-    }
-
-    status.textContent = "LIVE SECURITY AUDIT";
-    status.style.color = "#34d399";
-
-    const fw = security.firewall_active;
-    const ssh = security.ssh || {};
-
-    setSecurityValue(
-        "secFirewall",
-        fw === true ? "ACTIVE" : fw === false ? "INACTIVE" : "UNKNOWN",
-        fw === true ? "good" : fw === false ? "bad" : "unknown"
-    );
-
-    function sshPolicy(id, value, expected) {
-        setSecurityValue(
-            id,
-            value === "yes" ? "ENABLED" :
-            value === "no" ? "DISABLED" :
-            value || "UNKNOWN",
-            !value ? "unknown" : value === expected ? "good" : "bad"
-        );
-    }
-
-    sshPolicy("secKey", ssh.pubkeyauthentication, "yes");
-    sshPolicy("secPassword", ssh.passwordauthentication, "no");
-    sshPolicy("secRoot", ssh.permitrootlogin, "no");
-
-    setSecurityValue(
-        "secPorts",
-        security.listening_count ?? "--",
-        "info"
-    );
-
-    setSecurityValue(
-        "secFailed",
-        security.failed_count ?? "--",
-        security.failed_count === 0 ? "good" :
-        security.failed_count > 0 ? "bad" : "unknown"
-    );
-
-    const time = new Date(security.timestamp);
-
-    timestamp.textContent =
-        "Last security audit: " +
-        time.toLocaleString("tr-TR") +
-        " | Automatic collection: 30s";
-}
-
-createSecurityCenter();
-
-
-// SecureCore Identity & Access Management
-
-function createUserManagement() {
-    if (document.getElementById("userManagement")) return;
-
-    const panel = document.createElement("section");
-    panel.id = "userManagement";
-    panel.className = "card";
-    panel.style.marginBottom = "24px";
-
-    panel.innerHTML = `
-        <div class="card-head">
-            <h3>User Management</h3>
-            <span id="userStatus">Waiting for data</span>
-        </div>
-
-        <div class="security-grid">
-            <div class="security-tile">
-                <span class="security-icon">👥</span>
-                <p>Panel Accounts</p>
-                <strong id="userCount">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">🏢</span>
-                <p>Linux Dept. Accounts</p>
-                <strong id="groupCount">--</strong>
-            </div>
-
-            <div class="security-tile">
-                <span class="security-icon">⚠️</span>
-                <p>Access Issues</p>
-                <strong id="accessIssues">--</strong>
-            </div>
-        </div>
-
-        <div class="user-list" id="userList"></div>
-
-        <div class="security-footer">
-            Linux identity monitoring |
-            Read-only access |
-            Department membership verification
-        </div>
-    `;
-
-    document.getElementById("securityCenter").after(panel);
-
-    navigation["Users"] = "#userManagement";
-}
-
-function userRow(initials, title, subtitle, badgeText, color) {
-    const row = document.createElement("div");
-    row.className = "user-row";
-
-    const avatar = document.createElement("div");
-    avatar.className = "user-avatar";
-    avatar.textContent = initials;
-
-    const info = document.createElement("div");
-    info.className = "user-info";
-    const name = document.createElement("strong");
-    name.textContent = title;
-    const sub = document.createElement("p");
-    sub.textContent = subtitle;
-    info.append(name, sub);
-
-    const badge = document.createElement("span");
-    badge.className = "user-state";
-    badge.textContent = badgeText;
-    badge.style.color = color;
-
-    row.append(avatar, info, badge);
-    return row;
-}
-
-const ISSUE_TEXT = {
-    linux_account_missing: "Linux account missing",
-    not_in_department_group: "Not in department group",
-    department_group_missing: "Department group missing"
-};
-
-// Panel hesapları (MariaDB) + departman gruplarındaki Linux hesapları
-function updateUsers(identity) {
-    createUserManagement();
-
-    const rows = document.getElementById("userList");
-    const status = document.getElementById("userStatus");
-    rows.replaceChildren();
-
-    if (!identity || !identity.summary) {
-        ["userCount", "groupCount", "accessIssues"].forEach(id => {
-            document.getElementById(id).textContent = "--";
-        });
-        status.textContent = "Data unavailable";
-        status.style.color = "#fbbf24";
-        return;
-    }
-
-    const sum = identity.summary;
-    setSecurityValue("userCount", `${fmt(sum.panel_active)}/${fmt(sum.panel_users)}`, "info");
-    setSecurityValue("groupCount", fmt(sum.linux_members), "info");
-    setSecurityValue("accessIssues", fmt(sum.issues),
-        num(sum.issues) === null ? "unknown" : sum.issues === 0 ? "good" : "bad");
-
-    status.textContent = "LIVE IDENTITY MONITORING";
-    status.style.color = "#34d399";
-
-    list(identity.panel_users).forEach(u => {
-        const username = String(u.username ?? "?");
-        const issues = list(u.issues).map(i => ISSUE_TEXT[i] || String(i));
-        const linux = u.linux_username ? `Linux: ${u.linux_username}` : "Web-only account";
-        const badge = !u.active ? "Inactive"
-            : issues.length ? issues.join(", ")
-            : "✓ Active";
-        const color = !u.active ? "#94a3b8" : issues.length ? "#ff4757" : "#34d399";
-        rows.append(userRow(
-            username.slice(0, 2).toUpperCase(),
-            username,
-            `Panel · ${u.role} · ${u.department || "no department"} · ${linux}`,
-            badge, color
-        ));
+    on("logReset", "click", () => {
+        for (const id of ["logAction", "logQuery", "logFrom", "logTo"]) $(id).value = "";
+        state.logs.filters = {};
+        loadLogs(1);
     });
+    on("logsPrev", "click", () => loadLogs(Math.max(1, state.logs.page - 1)));
+    on("logsNext", "click", () => loadLogs(Math.min(state.logs.pages, state.logs.page + 1)));
 
-    list(identity.linux_members).forEach(m => {
-        const username = String(m.username ?? "?");
-        rows.append(userRow(
-            username.slice(0, 2).toUpperCase(),
-            username,
-            `Linux · ${m.department} (${m.group})${m.login_shell ? "" : " · no login shell"}`,
-            m.panel_account ? `Panel: ${m.panel_account}` : "No panel account",
-            m.panel_account ? "#34d399" : "#94a3b8"
-        ));
-    });
-
-    list(identity.group_issues).forEach(g => {
-        rows.append(userRow("!", String(g.group ?? "?"), `${g.department} · Linux group missing`, "Issue", "#ff4757"));
-    });
+    window.addEventListener("hashchange", showView);
+    showView();
+    updateClock();
+    setInterval(updateClock, 1000);
+    updateDashboard();
 }
 
-const SEVERITY_COLOR = {
-    critical: "#ff4757",
-    warning: "#fbbf24",
-    info: "#38bdf8",
-    ok: "#34d399"
-};
-
-// Canlı güvenlik uyarıları (sunucuda kural tabanlı üretilir)
-function updateAlerts(alerts) {
-    const ul = document.querySelector(".alerts");
-    if (!ul) return;
-    ul.replaceChildren();
-
-    const head = ul.closest(".card").querySelector(".card-head span");
-
-    if (!Array.isArray(alerts)) {
-        const li = document.createElement("li");
-        li.textContent = "Security data unavailable";
-        ul.append(li);
-        head.textContent = "Unavailable";
-        head.style.color = "#94a3b8";
-        return;
-    }
-
-    alerts = alerts.filter(a => a && typeof a === "object");
-    const problems = alerts.filter(a => a.severity === "critical" || a.severity === "warning").length;
-    head.textContent = problems ? `${problems} issue(s)` : "All clear";
-    head.style.color = problems ? "#fbbf24" : "#34d399";
-
-    alerts.forEach(a => {
-        const li = document.createElement("li");
-        li.textContent = String(a.message ?? "");
-        li.style.color = SEVERITY_COLOR[a.severity] || "";
-        li.title = String(a.severity ?? "").toUpperCase();
-        ul.append(li);
-    });
-}
-
-// Departman klasörleri: /srv/securecore/<grup> izin/setgid uyumu
-function updateDepartments(folders) {
-    const box = document.querySelector(".dept-list");
-    if (!box) return;
-    box.replaceChildren();
-
-    const head = box.closest(".card").querySelector(".card-head span");
-
-    if (!folders || !Array.isArray(folders.folders)) {
-        head.textContent = "Unavailable";
-        head.style.color = "#94a3b8";
-        return;
-    }
-
-    head.textContent = `${fmt(folders.compliant)}/${fmt(folders.total)} folders compliant`;
-    head.style.color = folders.issues ? "#fbbf24" : "#34d399";
-
-    folders.folders.filter(f => f && typeof f === "object").forEach(f => {
-        const item = document.createElement("div");
-        item.className = "dept";
-        const issues = list(f.issues);
-        const ok = f.exists === true && issues.length === 0;
-        item.textContent = `${f.department ?? "?"} — ${f.exists ? `${f.owner}:${f.group} ${f.mode}` : "missing"}`
-            + (ok ? " ✓" : ` ⚠ ${issues.join(", ") || "unknown"}`);
-        item.title = `${f.path ?? ""} (expected ${f.expected || "root:<group> 2770"})`;
-        item.style.color = ok ? "" : "#fbbf24";
-        box.append(item);
-    });
-}
-
-function updateStats(data) {
-    const st = data && data.stats && typeof data.stats === "object" ? data.stats : {};
-    stats[0].querySelector("h3").textContent = fmt(st.departments);
-    stats[2].querySelector("h3").textContent = fmt(st.failed_logins);
-    stats[2].querySelector("h3").style.color = num(st.failed_logins) > 0 ? "#fbbf24" : "";
-
-    const sub = document.querySelector(".topbar p");
-    sub.textContent = data
-        ? `${data.hostname || "?"} · ${data.network?.ip || "no IP"} · uptime ${formatUptime(data.uptime)}`
-        : "Monitoring unavailable";
-}
-
-createUserManagement();
-
+init();

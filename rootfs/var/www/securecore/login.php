@@ -120,6 +120,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $csrf = htmlspecialchars(sc_csrf(), ENT_QUOTES, 'UTF-8');
+
+// Oturum süresi dolduğunda guard/panel buraya ?expired=1 ile yönlendirir.
+// Sadece bayrak okunur; gösterilen metin sabittir (URL'den metin yansıtılmaz).
+$notice = ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['expired'] ?? '') === '1')
+    ? 'Oturumunuz sona erdi, lütfen tekrar giriş yapın.'
+    : '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -128,115 +134,7 @@ $csrf = htmlspecialchars(sc_csrf(), ENT_QUOTES, 'UTF-8');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SecureCore | Login</title>
 
-<style>
-* { box-sizing: border-box; }
-
-body {
-    margin: 0;
-    min-height: 100vh;
-    display: grid;
-    place-items: center;
-    font-family: Arial, sans-serif;
-    color: #f1f5ff;
-    background:
-        radial-gradient(circle at 15% 20%, #123653, transparent 40%),
-        radial-gradient(circle at 85% 80%, #321957, transparent 40%),
-        #090e1b;
-}
-
-.login-card {
-    width: min(440px, 92%);
-    padding: 42px;
-    border-radius: 26px;
-    border: 1px solid #ffffff20;
-    background: #131c30;
-    box-shadow: 0 25px 100px #0008;
-}
-
-.logo {
-    width: 70px;
-    height: 70px;
-    display: grid;
-    place-items: center;
-    margin: 0 auto;
-    border-radius: 20px;
-    background: linear-gradient(135deg, #00c6ff, #7638fa);
-    box-shadow: 0 0 35px #38bdf844;
-    font-size: 26px;
-    font-weight: bold;
-}
-
-h1, h2, .subtitle, footer {
-    text-align: center;
-}
-
-h1 { margin-bottom: 8px; }
-h2 { margin-top: 35px; }
-
-.subtitle {
-    color: #94a3b8;
-    font-size: 13px;
-    line-height: 1.6;
-}
-
-label {
-    display: block;
-    margin: 20px 0 8px;
-    color: #cbd5e1;
-    font-size: 14px;
-}
-
-input {
-    width: 100%;
-    padding: 15px;
-    color: white;
-    background: #0b1425;
-    border: 1px solid #334155;
-    border-radius: 12px;
-    outline: none;
-    font-size: 15px;
-}
-
-input:focus {
-    border-color: #38bdf8;
-    box-shadow: 0 0 15px #38bdf833;
-}
-
-button {
-    width: 100%;
-    margin-top: 26px;
-    padding: 16px;
-    border: none;
-    border-radius: 12px;
-    color: white;
-    background: linear-gradient(90deg, #06b6d4, #7c3aed);
-    font-size: 16px;
-    font-weight: bold;
-    cursor: pointer;
-}
-
-button:hover {
-    filter: brightness(1.15);
-}
-
-.error {
-    padding: 13px;
-    margin-top: 20px;
-    background: #ef444418;
-    border: 1px solid #ef444455;
-    color: #fca5a5;
-    border-radius: 10px;
-    font-size: 13px;
-}
-
-footer {
-    margin-top: 28px;
-    padding-top: 20px;
-    border-top: 1px solid #ffffff15;
-    color: #34d399;
-    font-size: 12px;
-}
-</style>
+<link rel="stylesheet" href="/css/auth.css">
 </head>
 
 <body>
@@ -255,6 +153,12 @@ footer {
     <p class="subtitle">
         Sign in to your management console
     </p>
+
+    <?php if ($notice !== ''): ?>
+        <div class="notice" role="status">
+            <?= htmlspecialchars($notice, ENT_QUOTES, 'UTF-8') ?>
+        </div>
+    <?php endif; ?>
 
     <?php if ($error !== ''): ?>
         <div class="error">

@@ -24,12 +24,21 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   kilitler. Bunun yerine veritabanında `next_allowed_at` tutulur.
 - Var olmayan kullanıcı adları da sayılır, böylece yanıt farkından hesap varlığı anlaşılamaz.
 - nginx `limit_req` (dakikada 6 POST) genel hız sınırı olarak ayrıca durur (derinlemesine savunma).
-- **Bilinen sınırlama:** nginx `limit_req` IP'ye göre sayar; tünel nedeniyle bütün istemciler
-  `127.0.0.1` olarak göründüğü için bu limit pratikte **herkes için ortak tek bir kovadır**. Biri
-  limiti doldurursa, o dakika içinde diğer adminler de 429 alır. Tek admin'li bir lab için kabul
-  edildi. Çok kullanıcılı bir kurulumda istemci IP'si korunmalı (örn. tünel yerine VPN veya
-  `proxy_protocol`) ya da limit anahtarı değiştirilmelidir. Kullanıcı adı bazlı gecikme bu
-  sorundan etkilenmez.
+- **Bilinen sınırlama — nginx limiti pratikte herkes için ORTAKTIR:** `limit_req` istemci IP'sine
+  göre sayar. Panele SSH tüneliyle gelindiği için nginx'in gördüğü adres her istekte `127.0.0.1`'dir;
+  yani "IP başına dakikada 6 deneme" aslında **tüm kullanıcılar için tek bir kova**dır. Biri (ya da
+  bir saldırgan) limiti doldurursa, o dakika içinde diğer bütün adminler de 429 sayfasını görür.
+  - Neden kabul edildi: tek admin'li bir lab; limitin amacı otomatik tahmin hızını kesmek, kullanıcı
+    ayrımını zaten kullanıcı adı bazlı gecikme (yukarıda) yapıyor ve o tünelden etkilenmiyor.
+  - Etki sınırlı: limit sadece `POST /login.php`'yi sayar; GET'ler, açık oturumlar ve API etkilenmez,
+    giriş yapmış bir admin dışarı atılmaz. Kova yaklaşık 10 sn'de bir dolar, 1 dakikada tamamen boşalır.
+  - Gerçek ortamda: istemci IP'si korunmalı (tünel yerine VPN / bastion, ya da önde bir proxy varsa
+    `proxy_protocol` / `real_ip`) veya limit anahtarı değiştirilmelidir.
+- 429 yanıtı nginx'in düz İngilizce sayfası yerine panel tasarımında, Türkçe bir sayfadır
+  (`errors/429.html`, "Çok fazla deneme, 1 dakika sonra tekrar deneyin"). Sayfa `internal` olarak
+  servis edilir: doğrudan URL ile açılamaz, sadece nginx'in `error_page` yönlendirmesiyle görünür.
+  PHP'nin kendi 429'u (kullanıcı adı gecikmesi) ayrı mesajını korur: `fastcgi_intercept_errors`
+  kapalı olduğu için nginx PHP yanıtlarına dokunmaz.
 - Aynı mekanizma Aşama 3'teki çalışan portalında da kullanılacak (`scope = 'portal'`).
 
 ### Kullanıcı adı tespitine karşı
@@ -45,6 +54,11 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
 - **Her istekte veritabanından yeniden doğrulama:** pasifleştirilen ya da rolü değişen kullanıcı
   hemen dışarı atılır (`SESSION_REVOKED`), oturum süresinin dolması beklenmez.
 - **Fail closed:** veritabanına ulaşılamazsa erişim verilmez (503).
+- **Oturum bitince yönlendirme:** sayfa isteğinde guard `302 /login.php?expired=1`, API isteğinde
+  `401` döner. Panel 401 görünce yoklamayı durdurur, "Oturumunuz sona erdi" yazar ve
+  `location.replace` ile login'e gider (geri tuşu bayat paneli göstermez). Login sayfası URL'den
+  sadece `expired=1` **bayrağını** okur; mesaj metni sunucuda sabittir, URL'den metin yansıtılmaz
+  (XSS ya da "şifrenizi şu adrese girin" gibi sahte mesaj enjeksiyonu yapılamaz).
 - Çıkış sadece POST + CSRF token ile yapılır; GET ile çıkış, başka sitedeki bir `<img>` etiketiyle
   kullanıcıyı habersizce çıkarabilirdi.
 
@@ -57,15 +71,39 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   (log enjeksiyonu).
 
 ## HTTP başlıkları
-- `Content-Security-Policy`: script/stil/bağlantı sadece kendi sunucumuzdan; XSS olsa bile dışarıdan
-  kod yüklenemez, veri dışarı gönderilemez. `style-src 'unsafe-inline'` **geçicidir** (Aşama 1C'de
-  inline stiller temizlenince kaldırılacak).
+- `Content-Security-Policy`: script/stil/bağlantı sadece kendi sunucumuzdan, **hiçbir inline
+  script/stil yok** (`'unsafe-inline'` 1C'de kaldırıldı). XSS olsa bile dışarıdan kod yüklenemez,
+  sayfaya `<style>`/`style=""` ile içerik enjekte edilemez, veri dışarı gönderilemez.
+  - Bunun için login'in `<style>` bloğu `css/auth.css`'e taşındı; `app.js` HTML üretmez, sadece
+    `textContent`, class / `data-state` ve CSSOM (`el.style.width`, CSP'den etkilenmez) kullanır.
+  - Node testi, HTML sayfalarında inline stil/script/olay işleyici kalmadığını her çalıştırmada
+    kontrol eder (`tests/frontend/app.test.mjs`).
+- Statik dosyalar `Cache-Control: no-cache` ile servis edilir (ETag ile yeniden doğrulama): yeni
+  API + tarayıcıda kalmış eski `app.js` panelin bozulmasına yol açmıştı.
 - `X-Frame-Options: DENY` + `frame-ancestors 'none'` (clickjacking), `nosniff`, `Referrer-Policy:
   no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`.
 - `server_tokens off`: sürüm bilgisi, saldırgana hangi bilinen açıkları deneyeceğini söyler.
 - **HSTS bilinçli olarak yok:** tarayıcılar HSTS'yi IP adresleri için yok sayar; `localhost` için
   ise aynı makinedeki tüm `http://localhost` geliştirme sitelerini (her portta) bozar. Panel zaten
   sadece HTTPS'te dinlediği için düşürme (downgrade) saldırısı yapılacak bir HTTP ucu yoktur.
+
+## Panel eylemleri (web sürecine root yok)
+- **Run Security Scan:** `www-data` root komut çalıştırmaz, sudo yetkisi yoktur. `POST /api/scan.php`
+  (admin + CSRF `X-CSRF-Token` başlığı) sadece `/var/lib/securecore/requests/scan` adlı **boş** bir
+  dosya bırakır. systemd `securecore-scan.path` bu dosyayı görünce root'un toplayıcı servisini
+  başlatır; servis önce dosyayı siler.
+  - Dosyanın içeriği okunmaz: web süreci root'un **ne** yapacağını etkileyemez, sadece **ne zaman**
+    yapacağını. Ele geçirilmiş bir panel en fazla fazladan bir güvenlik taraması tetikler.
+  - Dizin `root:www-data 0730`: www-data dosya oluşturabilir ama dizini listeleyemez.
+  - Hız sınırı: veri 20 sn'den yeniyse 429; zaten bekleyen istek varsa ikincisi oluşturulmaz
+    (`fopen(..., 'x')` ile yarış durumunda da tek istek). Her istek `SECURITY_SCAN_REQUESTED` ile denetlenir.
+- **"Restart Nginx" butonu kaldırıldı:** web'den servis yeniden başlatmak için `www-data`'ya sudoers
+  girdisi gerekirdi. Bu, panelde bulunacak tek bir açığı root'a yükseltme yoluna çevirir; kazancı
+  (SSH'ta tek komut) bu riske değmez.
+- **Logs sayfası (`/api/logs.php`):** sadece admin, sadece GET. Tüm parametreler beyaz listeyle
+  doğrulanır (sayfa boyutu 10–100, aksiyon `A-Z_`, gerçek takvim tarihi, arama ≤100 karakter),
+  sorgular prepared statement'tır ve LIKE joker karakterleri (`%`, `_`) kaçışlanır. DB yetkisi
+  `SELECT` olduğu için bu uç kayıtları okuyabilir ama değiştiremez.
 
 ## Dağıtım (deploy)
 - Sistem dosyaları sadece repodan, `deploy/install.sh` ile kurulur; her dosyanın sahibi/izni

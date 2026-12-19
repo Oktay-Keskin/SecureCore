@@ -16,6 +16,7 @@ const SC_MONITORED_UNITS = [
     'ufw'          => ['ufw.service',               'Firewall'],
     'cockpit'      => ['cockpit.socket',            'Management console'],
     'collector'    => ['securecore-security.timer', 'Security collector'],
+    'scan'         => ['securecore-scan.path',      'On-demand scan trigger'],
 ];
 
 /** @return array<string, array{unit:string, description:string, active:string, substate:string}> */

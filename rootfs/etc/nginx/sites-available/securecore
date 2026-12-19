@@ -27,10 +27,10 @@ server {
     add_header Referrer-Policy no-referrer always;
     add_header Cross-Origin-Opener-Policy same-origin always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
-    # CSP: sadece kendi sunucumuzdan script/stil/bağlantı. XSS olsa bile dışarıdan kod
-    # yüklenemez, veri dışarı gönderilemez. style-src 'unsafe-inline' GEÇİCİDİR (login.php ve
-    # app.js inline stil kullanıyor); Aşama 1C'de temizlenince kaldırılacak.
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    # CSP: script, stil ve bağlantılar SADECE kendi sunucumuzdan; inline script/stil yok.
+    # XSS olsa bile dışarıdan kod yüklenemez, sayfaya stil/script enjekte edilemez, veri dışarı
+    # gönderilemez. (1C'de tüm inline stiller CSS dosyalarına taşındı → 'unsafe-inline' kaldırıldı.)
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
     # HSTS bilinçli olarak YOK: tarayıcılar IP adresleri için yok sayar; "localhost" için ise
     # bu makinedeki tüm http://localhost geliştirme sitelerini bozar. (bkz. SECURITY.md)
 
@@ -49,6 +49,10 @@ server {
     location = /login.php {
         limit_req zone=securecore_login burst=5 nodelay;
         limit_req_status 429;
+        # nginx'in düz "429 Too Many Requests" sayfası yerine panel tasarımında bir sayfa.
+        # (PHP'nin kendi 429'u — kullanıcı adı bazlı gecikme — bundan etkilenmez:
+        #  fastcgi_intercept_errors kapalı olduğu için PHP yanıtı olduğu gibi geçer.)
+        error_page 429 /errors/429.html;
 
         include snippets/fastcgi-php.conf;
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
@@ -63,9 +67,33 @@ server {
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
     }
 
+    # Hata sayfası: sadece nginx'in iç yönlendirmesiyle (error_page) gösterilir, doğrudan açılamaz
+    location = /errors/429.html {
+        internal;
+    }
+
+    # --- API (kod web kökü dışında, /etc/securecore/api/). Metotlar nginx'te de kısıtlanır.
     location = /api/status.php {
+        limit_except GET { deny all; }
+
         include fastcgi_params;
-        fastcgi_param SCRIPT_FILENAME /etc/securecore/status-gate.php;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/api/status.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    location = /api/logs.php {
+        limit_except GET { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/api/logs.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    location = /api/scan.php {
+        limit_except POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/api/scan.php;
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
     }
 
@@ -75,6 +103,11 @@ server {
     # Not: add_header DEĞİL expires kullanılır; location içindeki add_header, server düzeyindeki
     # güvenlik başlıklarının (CSP vb.) bu yanıtlara miras kalmasını keser.
     location = /css/style.css {
+        expires -1;
+        try_files $uri =404;
+    }
+
+    location = /css/auth.css {
         expires -1;
         try_files $uri =404;
     }
