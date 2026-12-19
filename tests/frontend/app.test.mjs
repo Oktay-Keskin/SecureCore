@@ -1,6 +1,6 @@
 // SecureCore frontend testleri — sadece Node yerleşik modülleri (npm paketi yok).
 //
-//   node --test tests/frontend/
+//   node --test tests/frontend/*.test.mjs
 //
 // app.js, sahte (minimal) bir DOM ve sahte fetch() ile izole bir vm bağlamında çalıştırılır.
 // Amaç: API yanıtının şekli değiştiğinde/eksik alan geldiğinde panelin çökmediğini ve
@@ -13,7 +13,7 @@ import vm from "node:vm";
 
 const ROOT = new URL("../../", import.meta.url);
 const APP_SRC = readFileSync(new URL("rootfs/var/www/securecore/js/app.js", ROOT), "utf8");
-const FIXTURE = JSON.parse(readFileSync(new URL("tests/frontend/fixtures/status.json", import.meta.url), "utf8"));
+const FIXTURE = JSON.parse(readFileSync(new URL("fixtures/status.json", import.meta.url), "utf8"));
 const fixture = () => structuredClone(FIXTURE);
 
 // index.html'deki eleman sayıları (querySelectorAll için)

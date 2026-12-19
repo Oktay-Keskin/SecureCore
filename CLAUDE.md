@@ -95,7 +95,7 @@ systemctl --failed --no-legend; sudo nginx -t
   gerekiyorsa systemd path/timer + root'un okuduğu istek dosyası deseni kullanılır.
 - Her güvenlik kararı `SECURITY.md`'de gerekçesiyle belgelenir.
 - Güvenlik kararları ve ödünleşimleri: `SECURITY.md` (yeni karar → oraya da yazılır).
-- **Frontend değişikliği → node testi zorunlu:** `node --test tests/frontend/` (npm paketi yok; sahte DOM +
+- **Frontend değişikliği → node testi zorunlu:** `node --test tests/frontend/*.test.mjs` (npm paketi yok; sahte DOM +
   `tests/frontend/fixtures/status.json`). API yanıtının şekli değişirse önce fixture güncellenir.
   Her kart kendi try/catch'iyle render edilir; eksik alan = o kartta "--", panel çökmez.
 - Statik dosyalar `Cache-Control: no-cache` ile servis edilir (nginx `expires -1`); location içinde
