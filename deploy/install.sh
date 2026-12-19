@@ -173,6 +173,8 @@ while read -r type path owner group mode action target extra || [[ -n ${type:-} 
             fi
             ;;
         l)  [[ ${target:-} == /* ]] || die "manifest:$lineno link hedefi mutlak olmalı" ;;
+        x)  [[ -z ${target:-} ]] || die "manifest:$lineno x için hedef verilmez"
+            [[ ! -e $ROOTFS$path ]] || die "manifest:$lineno x olarak işaretli ama rootfs'te var: $path" ;;
         *)  die "manifest:$lineno bilinmeyen tür: $type" ;;
     esac
     case $action in
@@ -299,6 +301,24 @@ install_link() {
     mark_changed "$dest" "$action"
 }
 
+remove_path() {                                   # x: bu yol sistemde OLMAMALI
+    local path=$1 action=$2
+    local dest="$PREFIX$path"
+    if inaccessible "$dest"; then
+        log "? okunamıyor (sudo ile çalıştırın): $path"
+        N_UNREADABLE=$((N_UNREADABLE + 1)); return 0
+    fi
+    if [[ ! -e $dest && ! -L $dest ]]; then
+        N_SAME=$((N_SAME + 1)); return 0
+    fi
+    [[ -d $dest && ! -L $dest ]] && die "$dest bir dizin; x sadece dosya/link kaldırır"
+    log "- kaldır $path$([[ -L $dest ]] && echo " (link -> $(readlink "$dest"))")"
+    [[ $DRY_RUN -eq 1 ]] && { N_CHANGED=$((N_CHANGED + 1)); return 0; }
+    backup "$dest"                                # geri alma bu yedekten geri getirir
+    rm -f "$dest"
+    mark_changed "$dest" "$action"
+}
+
 # Önce dizinler, sonra dosya/linkler (sıra manifest sırası)
 for entry in "${ENTRIES[@]}"; do
     IFS='|' read -r type path owner group mode action target <<< "$entry"
@@ -309,6 +329,7 @@ for entry in "${ENTRIES[@]}"; do
     case $type in
         f) install_file "$path" "$owner" "$group" "$mode" "$action" ;;
         l) install_link "$path" "$target" "$action" ;;
+        x) remove_path "$path" "$action" ;;
     esac
 done
 
