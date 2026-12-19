@@ -52,6 +52,10 @@
             <span id="dateText">--</span>
             <strong id="timeText">--:--:--</strong>
           </div>
+          <form method="POST" action="/logout.php" class="logout-form">
+            <input type="hidden" name="csrf" value="{{CSRF_TOKEN}}" />
+            <button type="submit" class="logout-btn">Çıkış</button>
+          </form>
         </div>
       </header>
 

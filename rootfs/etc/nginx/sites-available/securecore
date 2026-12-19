@@ -1,8 +1,8 @@
-server {
-    listen 80;
-    server_name localhost 127.0.0.1;
-    return 403;
-}
+# SecureCore paneli — sadece 127.0.0.1:443 (SSH tüneliyle erişilir:
+#   ssh -p 2222 -L 8443:127.0.0.1:443 ...  →  https://127.0.0.1:8443)
+#
+# Port 80 bilinçli olarak dinlenmez: HTTP'nin burada hiçbir işlevi yok ve
+# dinlenmeyen port en küçük saldırı yüzeyidir.
 
 server {
     listen 127.0.0.1:443 ssl;
@@ -12,14 +12,27 @@ server {
     ssl_certificate_key /etc/nginx/securecore-tls/server.key;
     ssl_protocols TLSv1.2 TLSv1.3;
 
+    # Sürüm bilgisini gizle. (nginx.conf'taki http düzeyindeki "server_tokens build"
+    # ayarını bu server için ezer; aynı http bloğunda ikinci kez tanımlanamaz.)
+    server_tokens off;
+
     root /var/www/securecore;
 
     access_log /var/log/nginx/securecore_access.log;
     error_log /var/log/nginx/securecore_error.log;
 
+    # --- Güvenlik başlıkları (location blokları add_header kullanmadığı için hepsine miras kalır)
     add_header X-Content-Type-Options nosniff always;
     add_header X-Frame-Options DENY always;
     add_header Referrer-Policy no-referrer always;
+    add_header Cross-Origin-Opener-Policy same-origin always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+    # CSP: sadece kendi sunucumuzdan script/stil/bağlantı. XSS olsa bile dışarıdan kod
+    # yüklenemez, veri dışarı gönderilemez. style-src 'unsafe-inline' GEÇİCİDİR (login.php ve
+    # app.js inline stil kullanıyor); Aşama 1C'de temizlenince kaldırılacak.
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    # HSTS bilinçli olarak YOK: tarayıcılar IP adresleri için yok sayar; "localhost" için ise
+    # bu makinedeki tüm http://localhost geliştirme sitelerini bozar. (bkz. SECURITY.md)
 
     location = / {
         include fastcgi_params;
@@ -38,6 +51,15 @@ server {
         limit_req_status 429;
 
         include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+    }
+
+    # Çıkış: kod web kökü dışında; sadece POST (CSRF kontrolü PHP'de)
+    location = /logout.php {
+        limit_except POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/logout.php;
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
     }
 

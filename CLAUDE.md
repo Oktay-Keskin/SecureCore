@@ -5,7 +5,7 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
 
 ## Ortam
 - Ubuntu Server VM (VirtualBox), 2 vCPU, 5.3 GB RAM, GPU yok. Hostname: `secorecore-srv01`.
-- nginx (HTTPS, sadece `127.0.0.1:443`) → PHP 8.5-FPM (`/run/php/php8.5-fpm.sock`, `www-data`)
+- nginx (HTTPS, sadece `127.0.0.1:443`; port 80 dinlenmez, default site kapalı) → PHP 8.5-FPM (`/run/php/php8.5-fpm.sock`, `www-data`)
   → MariaDB `securecore_db` (`www-data`, unix_socket kimlik doğrulama, şifresiz).
 - Python güvenlik toplayıcısı (`securecore-security.timer`, 30 sn) → `/var/lib/securecore/security.json`
   (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz.
@@ -28,7 +28,7 @@ Panel: ssh -p 2222 -L 8443:127.0.0.1:443 ... → https://127.0.0.1:8443
 | Yol | Ne |
 |---|---|
 | `rootfs/` | Sistemdeki gerçek yolların birebir aynası (`rootfs/etc/x` → `/etc/x`) |
-| `deploy/manifest` | rootfs'teki **her** dosyanın sahip/grup/izin/aksiyonu (listede yoksa kurulmaz) |
+| `deploy/manifest` | rootfs'teki **her** dosyanın sahip/grup/izin/aksiyonu (listede yoksa kurulmaz); `x` = sistemde olmaması gereken yol |
 | `deploy/install.sh` | rootfs → sistem (idempotent, atomik, yedekli, doğrulamalı) |
 | `deploy/provision.sh` | rootfs dışı parçalar: gruplar/kullanıcılar, /srv klasörleri, DB+yetkiler, TLS |
 | `deploy/create-admin.sh` | Panel admin'i oluşturur (şifre gizli okunur) |
@@ -77,3 +77,4 @@ systemctl --failed --no-legend; sudo nginx -t
 - Web süreci (`www-data`) root yetkisi gerektiren hiçbir işlem yapmaz (sudoers girdisi yok);
   gerekiyorsa systemd path/timer + root'un okuduğu istek dosyası deseni kullanılır.
 - Her güvenlik kararı `SECURITY.md`'de gerekçesiyle belgelenir.
+- Güvenlik kararları ve ödünleşimleri: `SECURITY.md` (yeni karar → oraya da yazılır).

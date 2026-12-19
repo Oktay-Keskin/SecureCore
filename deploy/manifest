@@ -7,6 +7,7 @@
 #   type    f = dosya (rootfs/<path> kaynaktan kopyalanır)
 #           d = dizin (oluşturulur / izinleri düzeltilir)
 #           l = sembolik link (7. sütun = hedef)
+#           x = bu yol sistemde OLMAMALI (varsa yedeklenip kaldırılır; owner/group/mode "-")
 #   path    sistemdeki mutlak yol
 #   owner   sahip kullanıcı
 #   group   sahip grup
@@ -30,6 +31,7 @@ f /etc/securecore/auth.php                               root  www-data 0640 non
 f /etc/securecore/guard.php                              root  www-data 0640 none
 f /etc/securecore/dashboard.php                          root  www-data 0640 none
 f /etc/securecore/status-gate.php                        root  www-data 0640 none
+f /etc/securecore/logout.php                             root  www-data 0640 none
 d /etc/securecore/lib                                    root  www-data 0750 none
 f /etc/securecore/lib/audit.php                          root  www-data 0640 none
 f /etc/securecore/lib/throttle.php                       root  www-data 0640 none
@@ -55,6 +57,9 @@ f /etc/systemd/system/securecore-security.timer          root  root     0644 sys
 f /etc/nginx/conf.d/securecore-rate-limit.conf           root  root     0644 nginx
 f /etc/nginx/sites-available/securecore                  root  root     0644 nginx
 l /etc/nginx/sites-enabled/securecore                    -     -        -    nginx   /etc/nginx/sites-available/securecore
+# Ubuntu'nun varsayılan sitesi 0.0.0.0:80'de "Welcome to nginx" sunuyordu → kapalı.
+# (sites-available/default paket dosyası olarak yerinde kalır; sadece etkin değil.)
+x /etc/nginx/sites-enabled/default                       -     -        -    nginx
 
 # --- SSH sertleştirme (sshd ASLA otomatik yeniden başlatılmaz)
 f /etc/ssh/sshd_config.d/00-securecore.conf              root  root     0644 sshd
