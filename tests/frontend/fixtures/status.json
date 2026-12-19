@@ -1,0 +1,86 @@
+{
+    "hostname": "secorecore-srv01",
+    "cpu": 4.1,
+    "ram": 18.4,
+    "ram_used_gb": 0.98,
+    "ram_total_gb": 5.3,
+    "disk": 27.8,
+    "disk_used_gb": 10.4,
+    "disk_total_gb": 38.2,
+    "network": {
+        "interface": "enp0s3",
+        "ip": "10.0.2.15",
+        "gateway": "10.0.2.2",
+        "rx_mbps": 0.005,
+        "tx_mbps": 0.01
+    },
+    "uptime": 93784,
+    "services": {
+        "nginx":     { "unit": "nginx.service",             "description": "Web server",         "active": "active", "substate": "running" },
+        "php":       { "unit": "php8.5-fpm.service",        "description": "PHP FastCGI",        "active": "active", "substate": "running" },
+        "mariadb":   { "unit": "mariadb.service",           "description": "Database",           "active": "active", "substate": "running" },
+        "ssh":       { "unit": "ssh.socket",                "description": "Remote management",  "active": "active", "substate": "running" },
+        "ufw":       { "unit": "ufw.service",               "description": "Firewall",           "active": "active", "substate": "exited" },
+        "cockpit":   { "unit": "cockpit.socket",            "description": "Management console", "active": "active", "substate": "listening" },
+        "collector": { "unit": "securecore-security.timer", "description": "Security collector", "active": "active", "substate": "waiting" }
+    },
+    "security": {
+        "status": "fresh",
+        "age_seconds": 12,
+        "timestamp": "2026-12-19T16:10:00+00:00",
+        "firewall_active": true,
+        "ssh": {
+            "permitrootlogin": "no",
+            "passwordauthentication": "no",
+            "pubkeyauthentication": "yes",
+            "kbdinteractiveauthentication": "no"
+        },
+        "listening_count": 13,
+        "external_ports": ["tcp/22", "tcp/9090"],
+        "failed_units": [],
+        "failed_count": 0
+    },
+    "alerts": [
+        { "severity": "info", "code": "external_ports",    "message": "Listening on external interfaces: tcp/9090" },
+        { "severity": "info", "code": "failed_logins",     "message": "2 failed panel login(s) in the last 24h" },
+        { "severity": "ok",   "code": "firewall_active",   "message": "UFW firewall active (default deny incoming)" },
+        { "severity": "ok",   "code": "ssh_password_off",  "message": "SSH password login disabled" },
+        { "severity": "ok",   "code": "folder_permissions","message": "Department folders compliant (setgid, 2770)" }
+    ],
+    "logins": { "failed_24h": 2, "throttled_24h": 0, "revoked_24h": 0, "success_24h": 3 },
+    "identity": {
+        "panel_users": [
+            { "username": "admin", "role": "admin", "department": "IT", "active": true,
+              "last_login": "2026-12-19 18:40:11", "linux_username": null, "issues": [] }
+        ],
+        "linux_members": [
+            { "username": "financeuser", "department": "Finance",    "group": "finance",    "login_shell": true, "panel_account": null },
+            { "username": "hruser",      "department": "HR",         "group": "hr",         "login_shell": true, "panel_account": null },
+            { "username": "ituser",      "department": "IT",         "group": "it",         "login_shell": true, "panel_account": null },
+            { "username": "manager",     "department": "Management", "group": "management", "login_shell": true, "panel_account": null }
+        ],
+        "group_issues": [],
+        "summary": { "panel_users": 1, "panel_active": 1, "linux_members": 4, "groups_ok": 4, "issues": 0 }
+    },
+    "departments": [
+        { "name": "Finance", "linux_group": "finance" },
+        { "name": "HR", "linux_group": "hr" },
+        { "name": "IT", "linux_group": "it" },
+        { "name": "Management", "linux_group": "management" }
+    ],
+    "folders": {
+        "root": { "path": "/srv/securecore", "exists": true, "owner": "root", "group": "root", "mode": "0755",
+                  "expected": "root:root 0755", "setgid": false, "issues": [] },
+        "folders": [
+            { "department": "Finance",    "path": "/srv/securecore/finance",    "exists": true, "owner": "root", "group": "finance",    "mode": "2770", "expected": "root:finance 2770",    "setgid": true, "issues": [] },
+            { "department": "HR",         "path": "/srv/securecore/hr",         "exists": true, "owner": "root", "group": "hr",         "mode": "2770", "expected": "root:hr 2770",         "setgid": true, "issues": [] },
+            { "department": "IT",         "path": "/srv/securecore/it",         "exists": true, "owner": "root", "group": "it",         "mode": "2770", "expected": "root:it 2770",         "setgid": true, "issues": [] },
+            { "department": "Management", "path": "/srv/securecore/management", "exists": true, "owner": "root", "group": "management", "mode": "2770", "expected": "root:management 2770", "setgid": true, "issues": [] }
+        ],
+        "compliant": 4,
+        "total": 4,
+        "issues": 0
+    },
+    "stats": { "departments": 4, "services_active": 7, "services_total": 7, "failed_logins": 2 },
+    "timestamp": "2026-12-19T19:10:12+03:00"
+}

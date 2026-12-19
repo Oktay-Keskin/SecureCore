@@ -15,7 +15,23 @@ const cards = document.querySelectorAll(".metric-card");
 const stats = document.querySelectorAll(".mini-stat");
 const status = document.querySelector(".status-pill");
 
-function updateMetric(index, value, detail, percent) {
+// --- Güvenli veri yardımcıları: API'de bir alan eksik/bozuksa hata atmak yerine null döner
+function num(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function fmt(value, suffix = "", digits = null) {
+    const n = num(value);
+    if (n === null) return "--";
+    return (digits === null ? String(n) : n.toFixed(digits)) + suffix;
+}
+
+function list(value) {
+    return Array.isArray(value) ? value : [];
+}
+
+// showBar=false: bu kartta ilerleme çubuğu yok (ağ). percent null ise çubuk 0'a iner.
+function updateMetric(index, value, detail, percent, showBar = true) {
     const card = cards[index];
 
     card.querySelector(".metric-value").textContent = value;
@@ -23,15 +39,17 @@ function updateMetric(index, value, detail, percent) {
 
     const bar = card.querySelector(".progress-fill");
 
-    if (percent === null) {
+    if (!showBar) {
         bar.parentElement.style.display = "none";
-    } else {
-        bar.style.transition = "width 0.7s ease";
-        bar.style.width = Math.max(0, Math.min(100, percent)) + "%";
+        return;
     }
+    const p = num(percent);
+    bar.style.transition = "width 0.7s ease";
+    bar.style.width = (p === null ? 0 : Math.max(0, Math.min(100, p))) + "%";
 }
 
 function formatUptime(seconds) {
+    if (num(seconds) === null) return "--";
     const days = Math.floor(seconds / 86400);
     const hours = Math.floor(seconds % 86400 / 3600);
     const minutes = Math.floor(seconds % 3600 / 60);
@@ -58,7 +76,8 @@ document.querySelectorAll(".service-item .badge")
     .forEach(el => {
         el.textContent = "Configured";
     });
-function updateServices(services = {}) {
+function updateServices(services) {
+    if (!services || typeof services !== "object") services = {};
     updateTopology(services);
     const keys = ["nginx", "cockpit", "ssh", "ufw"];
     const rows = document.querySelectorAll(".service-item");
@@ -86,7 +105,7 @@ function updateServices(services = {}) {
 
     const values = Object.values(services);
     const activeCount = values.filter(
-        service => service.active === "active"
+        service => service?.active === "active"
     ).length;
 
     stats[1].querySelector("h3").textContent =
@@ -168,6 +187,10 @@ function updateChart(data) {
         return;
     }
 
+    if (num(data.cpu) === null || num(data.ram) === null) {
+        document.getElementById("chartStatus").textContent = "Partial data";
+        return;
+    }
     cpuHistory.push(data.cpu);
     ramHistory.push(data.ram);
 
@@ -191,71 +214,90 @@ function updateChart(data) {
     document.getElementById("chartStatus").textContent =
         `LIVE • ${cpuHistory.length}/40 samples`;
 }
+// Her kart kendi try/catch'i içinde güncellenir: bir alan eksik/bozuksa sadece o kart
+// "--" gösterir, panelin geri kalanı çalışmaya devam eder.
+const CARD_FALLBACKS = {
+    services:    () => updateServices(null),
+    chart:       () => updateChart(null),
+    security:    () => updateSecurity(null),
+    users:       () => updateUsers(null),
+    alerts:      () => updateAlerts(null),
+    departments: () => updateDepartments(null),
+    stats:       () => updateStats(null),
+    cpu:         () => updateMetric(0, "--", "Unavailable", null),
+    ram:         () => updateMetric(1, "--", "Unavailable", null),
+    disk:        () => updateMetric(2, "--", "Unavailable", null),
+    network:     () => updateMetric(3, "--", "Unavailable", null, false)
+};
+
+function renderCards(data) {
+    const renderers = {
+        services:    () => updateServices(data.services),
+        chart:       () => updateChart(data),
+        security:    () => updateSecurity(data.security),
+        users:       () => updateUsers(data.identity),
+        alerts:      () => updateAlerts(data.alerts),
+        departments: () => updateDepartments(data.folders),
+        stats:       () => updateStats(data),
+        cpu:  () => updateMetric(0, fmt(data.cpu, "%"), "Live", data.cpu),
+        ram:  () => updateMetric(1, fmt(data.ram, "%"),
+                  `${fmt(data.ram_used_gb)}/${fmt(data.ram_total_gb)} GiB`, data.ram),
+        disk: () => updateMetric(2, fmt(data.disk, "%"),
+                  `${fmt(data.disk_used_gb)}/${fmt(data.disk_total_gb)} GiB`, data.disk),
+        network: () => {
+            const net = data.network && typeof data.network === "object" ? data.network : {};
+            updateMetric(3, fmt(net.rx_mbps, " Mbps", 3),
+                `${net.interface || "?"} · RX | TX: ${fmt(net.tx_mbps, " Mbps")}`, null, false);
+        }
+    };
+
+    const failed = [];
+    for (const [name, render] of Object.entries(renderers)) {
+        try {
+            render();
+        } catch (error) {
+            failed.push(name);
+            console.warn(`SecureCore: "${name}" card could not be rendered`, error);
+            try { CARD_FALLBACKS[name](); } catch (_) { /* yedek de başarısızsa kartı olduğu gibi bırak */ }
+        }
+    }
+    return failed;
+}
+
+function renderOffline() {
+    for (const fallback of Object.values(CARD_FALLBACKS)) {
+        try { fallback(); } catch (_) { /* yoksay */ }
+    }
+}
+
 async function updateDashboard() {
     try {
-        const response = await fetch("/api/status.php", {
-            cache: "no-store",
-            signal: AbortSignal.timeout(5000)
-        });
-
-        if (!response.ok) {
-            throw new Error("API unavailable");
+        let data;
+        try {
+            const response = await fetch("/api/status.php", {
+                cache: "no-store",
+                signal: AbortSignal.timeout(5000)
+            });
+            if (!response.ok) {
+                throw new Error(`API unavailable (HTTP ${response.status})`);
+            }
+            data = await response.json();
+            if (!data || typeof data !== "object") {
+                throw new Error("API returned invalid data");
+            }
+        } catch (error) {
+            renderOffline();
+            setStatus("API Offline", "#ff4757");
+            console.error(error);
+            return;
         }
 
-        const data = await response.json();
-        updateServices(data.services);
-        updateChart(data);
-        updateSecurity(data.security);
-        updateUsers(data.identity);
-        updateAlerts(data.alerts);
-        updateDepartments(data.folders);
-        updateStats(data);
-
-        updateMetric(0, data.cpu + "%", "Live", data.cpu);
-
-        updateMetric(
-            1,
-            data.ram + "%",
-            `${data.ram_used_gb}/${data.ram_total_gb} GiB`,
-            data.ram
-        );
-
-        updateMetric(
-            2,
-            data.disk + "%",
-            `${data.disk_used_gb}/${data.disk_total_gb} GiB`,
-            data.disk
-        );
-
-        const net = data.network || {};
-        updateMetric(
-            3,
-            net.rx_mbps === null || net.rx_mbps === undefined
-                ? "--" : net.rx_mbps.toFixed(3) + " Mbps",
-            `${net.interface || "?"} · RX | TX: ${net.tx_mbps ?? "--"} Mbps`,
-            null
-        );
-
-        setStatus("API Connected", "#2bff88");
-
-    } catch (error) {
-        updateServices();
-        updateChart(null);
-        updateSecurity(null);
-        updateUsers(null);
-        updateAlerts(null);
-        updateDepartments(null);
-        updateStats(null);
-        setStatus("API Offline", "#ff4757");
-
-        cards.forEach(card => {
-            card.querySelector(".metric-value").textContent = "--";
-            card.querySelector(".card-head span").textContent =
-                "Unavailable";
-            card.querySelector(".progress-fill").style.width = "0%";
-        });
-
-        console.error(error);
+        const failed = renderCards(data);
+        if (failed.length) {
+            setStatus(`API Connected (partial: ${failed.join(", ")})`, "#fbbf24");
+        } else {
+            setStatus("API Connected", "#2bff88");
+        }
     } finally {
         setTimeout(updateDashboard, 3000);
     }
@@ -695,9 +737,9 @@ const ISSUE_TEXT = {
 function updateUsers(identity) {
     createUserManagement();
 
-    const list = document.getElementById("userList");
+    const rows = document.getElementById("userList");
     const status = document.getElementById("userStatus");
-    list.replaceChildren();
+    rows.replaceChildren();
 
     if (!identity || !identity.summary) {
         ["userCount", "groupCount", "accessIssues"].forEach(id => {
@@ -709,40 +751,43 @@ function updateUsers(identity) {
     }
 
     const sum = identity.summary;
-    setSecurityValue("userCount", `${sum.panel_active}/${sum.panel_users}`, "info");
-    setSecurityValue("groupCount", sum.linux_members, "info");
-    setSecurityValue("accessIssues", sum.issues, sum.issues === 0 ? "good" : "bad");
+    setSecurityValue("userCount", `${fmt(sum.panel_active)}/${fmt(sum.panel_users)}`, "info");
+    setSecurityValue("groupCount", fmt(sum.linux_members), "info");
+    setSecurityValue("accessIssues", fmt(sum.issues),
+        num(sum.issues) === null ? "unknown" : sum.issues === 0 ? "good" : "bad");
 
     status.textContent = "LIVE IDENTITY MONITORING";
     status.style.color = "#34d399";
 
-    identity.panel_users.forEach(u => {
-        const issues = u.issues.map(i => ISSUE_TEXT[i] || i);
+    list(identity.panel_users).forEach(u => {
+        const username = String(u.username ?? "?");
+        const issues = list(u.issues).map(i => ISSUE_TEXT[i] || String(i));
         const linux = u.linux_username ? `Linux: ${u.linux_username}` : "Web-only account";
         const badge = !u.active ? "Inactive"
             : issues.length ? issues.join(", ")
             : "✓ Active";
         const color = !u.active ? "#94a3b8" : issues.length ? "#ff4757" : "#34d399";
-        list.append(userRow(
-            u.username.slice(0, 2).toUpperCase(),
-            u.username,
+        rows.append(userRow(
+            username.slice(0, 2).toUpperCase(),
+            username,
             `Panel · ${u.role} · ${u.department || "no department"} · ${linux}`,
             badge, color
         ));
     });
 
-    identity.linux_members.forEach(m => {
-        list.append(userRow(
-            m.username.slice(0, 2).toUpperCase(),
-            m.username,
+    list(identity.linux_members).forEach(m => {
+        const username = String(m.username ?? "?");
+        rows.append(userRow(
+            username.slice(0, 2).toUpperCase(),
+            username,
             `Linux · ${m.department} (${m.group})${m.login_shell ? "" : " · no login shell"}`,
             m.panel_account ? `Panel: ${m.panel_account}` : "No panel account",
             m.panel_account ? "#34d399" : "#94a3b8"
         ));
     });
 
-    identity.group_issues.forEach(g => {
-        list.append(userRow("!", g.group, `${g.department} · Linux group missing`, "Issue", "#ff4757"));
+    list(identity.group_issues).forEach(g => {
+        rows.append(userRow("!", String(g.group ?? "?"), `${g.department} · Linux group missing`, "Issue", "#ff4757"));
     });
 }
 
@@ -755,154 +800,75 @@ const SEVERITY_COLOR = {
 
 // Canlı güvenlik uyarıları (sunucuda kural tabanlı üretilir)
 function updateAlerts(alerts) {
-    const list = document.querySelector(".alerts");
-    if (!list) return;
-    list.replaceChildren();
+    const ul = document.querySelector(".alerts");
+    if (!ul) return;
+    ul.replaceChildren();
 
-    const head = list.closest(".card").querySelector(".card-head span");
+    const head = ul.closest(".card").querySelector(".card-head span");
 
     if (!Array.isArray(alerts)) {
         const li = document.createElement("li");
         li.textContent = "Security data unavailable";
-        list.append(li);
+        ul.append(li);
         head.textContent = "Unavailable";
+        head.style.color = "#94a3b8";
         return;
     }
 
+    alerts = alerts.filter(a => a && typeof a === "object");
     const problems = alerts.filter(a => a.severity === "critical" || a.severity === "warning").length;
     head.textContent = problems ? `${problems} issue(s)` : "All clear";
     head.style.color = problems ? "#fbbf24" : "#34d399";
 
     alerts.forEach(a => {
         const li = document.createElement("li");
-        li.textContent = a.message;
+        li.textContent = String(a.message ?? "");
         li.style.color = SEVERITY_COLOR[a.severity] || "";
-        li.title = a.severity.toUpperCase();
-        list.append(li);
+        li.title = String(a.severity ?? "").toUpperCase();
+        ul.append(li);
     });
 }
 
 // Departman klasörleri: /srv/securecore/<grup> izin/setgid uyumu
 function updateDepartments(folders) {
-    const list = document.querySelector(".dept-list");
-    if (!list) return;
-    list.replaceChildren();
+    const box = document.querySelector(".dept-list");
+    if (!box) return;
+    box.replaceChildren();
 
-    const head = list.closest(".card").querySelector(".card-head span");
+    const head = box.closest(".card").querySelector(".card-head span");
 
     if (!folders || !Array.isArray(folders.folders)) {
         head.textContent = "Unavailable";
+        head.style.color = "#94a3b8";
         return;
     }
 
-    head.textContent = `${folders.compliant}/${folders.total} folders compliant`;
+    head.textContent = `${fmt(folders.compliant)}/${fmt(folders.total)} folders compliant`;
     head.style.color = folders.issues ? "#fbbf24" : "#34d399";
 
-    folders.folders.forEach(f => {
+    folders.folders.filter(f => f && typeof f === "object").forEach(f => {
         const item = document.createElement("div");
         item.className = "dept";
-        const ok = f.exists && f.issues.length === 0;
-        item.textContent = `${f.department} — ${f.exists ? `${f.owner}:${f.group} ${f.mode}` : "missing"}`
-            + (ok ? " ✓" : ` ⚠ ${f.issues.join(", ")}`);
-        item.title = `${f.path} (expected ${f.expected || "root:<group> 2770"})`;
+        const issues = list(f.issues);
+        const ok = f.exists === true && issues.length === 0;
+        item.textContent = `${f.department ?? "?"} — ${f.exists ? `${f.owner}:${f.group} ${f.mode}` : "missing"}`
+            + (ok ? " ✓" : ` ⚠ ${issues.join(", ") || "unknown"}`);
+        item.title = `${f.path ?? ""} (expected ${f.expected || "root:<group> 2770"})`;
         item.style.color = ok ? "" : "#fbbf24";
-        list.append(item);
+        box.append(item);
     });
 }
 
 function updateStats(data) {
-    const st = data && data.stats;
-    stats[0].querySelector("h3").textContent = st ? st.departments : "--";
-    stats[2].querySelector("h3").textContent = st ? st.failed_logins : "--";
-    stats[2].querySelector("h3").style.color = st && st.failed_logins > 0 ? "#fbbf24" : "";
+    const st = data && data.stats && typeof data.stats === "object" ? data.stats : {};
+    stats[0].querySelector("h3").textContent = fmt(st.departments);
+    stats[2].querySelector("h3").textContent = fmt(st.failed_logins);
+    stats[2].querySelector("h3").style.color = num(st.failed_logins) > 0 ? "#fbbf24" : "";
 
     const sub = document.querySelector(".topbar p");
     sub.textContent = data
-        ? `${data.hostname} · ${data.network?.ip || "no IP"} · uptime ${formatUptime(data.uptime)}`
+        ? `${data.hostname || "?"} · ${data.network?.ip || "no IP"} · uptime ${formatUptime(data.uptime)}`
         : "Monitoring unavailable";
-}
-
-createUserManagement();
-
-    const list = document.getElementById("userList");
-    const status = document.getElementById("userStatus");
-
-    list.replaceChildren();
-
-    if (!Array.isArray(users) || users.length === 0) {
-        document.getElementById("userCount").textContent = "--";
-        document.getElementById("groupCount").textContent = "--";
-        document.getElementById("accessIssues").textContent = "--";
-
-        status.textContent = "Data unavailable";
-        status.style.color = "#fbbf24";
-        return;
-    }
-
-    const verified = user =>
-        user.exists === true &&
-        user.group_exists === true &&
-        user.group_member === true;
-
-    const existing = users.filter(user => user.exists).length;
-    const groups = new Set(
-        users.filter(verified).map(user => user.department)
-    ).size;
-
-    const issues = users.filter(user => !verified(user)).length;
-
-    setSecurityValue("userCount", existing, "info");
-    setSecurityValue("groupCount", groups, "info");
-    setSecurityValue(
-        "accessIssues",
-        issues,
-        issues === 0 ? "good" : "bad"
-    );
-
-    status.textContent = "LIVE IDENTITY MONITORING";
-    status.style.color = "#34d399";
-
-    const departments = {
-        it: "Information Technology",
-        hr: "Human Resources",
-        finance: "Finance",
-        management: "Management"
-    };
-
-    users.forEach(user => {
-        const row = document.createElement("div");
-        row.className = "user-row";
-
-        const avatar = document.createElement("div");
-        avatar.className = "user-avatar";
-        avatar.textContent = user.username.slice(0, 2).toUpperCase();
-
-        const info = document.createElement("div");
-        info.className = "user-info";
-
-        const name = document.createElement("strong");
-        name.textContent = user.username;
-
-        const department = document.createElement("p");
-        department.textContent =
-            departments[user.department] || user.department;
-
-        info.append(name, department);
-
-        const badge = document.createElement("span");
-        badge.className = "user-state";
-
-        badge.textContent = verified(user)
-            ? "✓ Verified"
-            : "Access Issue";
-
-        badge.style.color = verified(user)
-            ? "#34d399"
-            : "#ff4757";
-
-        row.append(avatar, info, badge);
-        list.append(row);
-    });
 }
 
 createUserManagement();

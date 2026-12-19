@@ -69,11 +69,18 @@ server {
         fastcgi_pass unix:/run/php/php8.5-fpm.sock;
     }
 
+    # Statik dosyalar: "Cache-Control: no-cache" → tarayıcı her kullanımda ETag ile sorar,
+    # değişmediyse 304 döner. Başlık yokken tarayıcı "sezgisel önbellek" ile eski app.js'i
+    # günlerce sormadan kullanabiliyordu (yeni API + eski JS = bozuk panel).
+    # Not: add_header DEĞİL expires kullanılır; location içindeki add_header, server düzeyindeki
+    # güvenlik başlıklarının (CSP vb.) bu yanıtlara miras kalmasını keser.
     location = /css/style.css {
+        expires -1;
         try_files $uri =404;
     }
 
     location = /js/app.js {
+        expires -1;
         try_files $uri =404;
     }
 
