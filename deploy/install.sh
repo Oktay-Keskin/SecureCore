@@ -29,7 +29,15 @@ usage() {
     sed -n '3,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
-die()  { printf 'HATA: %s\n' "$*" >&2; exit 1; }
+die()  {
+    printf 'HATA: %s\n' "$*" >&2
+    # Kurulumun ortasında durulursa yarım kalan değişiklikleri geri al (rollback aşağıda tanımlı)
+    if [[ ${DRY_RUN:-1} -eq 0 && ${#CHANGED[@]} -gt 0 ]] && declare -F rollback >/dev/null; then
+        trap - ERR
+        rollback
+    fi
+    exit 1
+}
 log()  { printf '%s\n' "$*"; }
 warn() { printf 'UYARI: %s\n' "$*" >&2; }
 
@@ -61,6 +69,7 @@ BACKUP_DIR="$PREFIX/var/backups/securecore/deploy-$STAMP"
 
 declare -a ENTRIES=()          # "type|path|owner|group|mode|action|target"
 declare -A MANAGED=()          # path -> 1 (dosya, dizin, link)
+declare -A MANAGED_X=()        # x ile kaldırılacak yollar
 declare -A ACTIONS=()          # action -> 1 (bu çalıştırmada tetiklenen)
 declare -a CHANGED=()          # değişen hedef yollar (geri alma sırası için)
 declare -A BACKUP_OF=()        # hedef -> yedek yolu ("" = yeni oluşturuldu)
@@ -77,8 +86,9 @@ rollback() {
         bak="${BACKUP_OF[$dest]:-}"
         if [[ -n $bak ]]; then
             if [[ $bak == meta:* ]]; then
-                # dizin: sadece sahiplik/izin geri yüklenir
+                # dizin: sahiplik/izin geri yüklenir (x ile kaldırıldıysa önce yeniden oluşturulur)
                 IFS=: read -r _ uid gid mode <<< "$bak"
+                [[ -d $dest ]] || mkdir "$dest"
                 [[ $IS_ROOT -eq 1 ]] && chown "$uid:$gid" "$dest"
                 chmod "$mode" "$dest" || true
             else
@@ -184,6 +194,7 @@ while read -r type path owner group mode action target extra || [[ -n ${type:-} 
     esac
     [[ -z ${MANAGED[$path]:-} ]] || die "manifest:$lineno tekrar eden yol: $path"
     MANAGED[$path]=1
+    [[ $type == x ]] && MANAGED_X[$path]=1
     ENTRIES+=("$type|$path|$owner|$group|$mode|$action|${target:-}")
 done < "$MANIFEST"
 
@@ -311,11 +322,22 @@ remove_path() {                                   # x: bu yol sistemde OLMAMALI
     if [[ ! -e $dest && ! -L $dest ]]; then
         N_SAME=$((N_SAME + 1)); return 0
     fi
-    [[ -d $dest && ! -L $dest ]] && die "$dest bir dizin; x sadece dosya/link kaldırır"
-    log "- kaldır $path$([[ -L $dest ]] && echo " (link -> $(readlink "$dest"))")"
+    local is_dir=0
+    if [[ -d $dest && ! -L $dest ]]; then
+        is_dir=1
+        # Sadece BOŞ dizin kaldırılır; içinde ne olduğu bilinmeyen dizin asla silinmez.
+        # (Önizlemede, aynı çalıştırmada kaldırılacak manifest dosyaları yok sayılır.)
+        local child rel_child
+        while IFS= read -r -d '' child; do
+            rel_child="${child#"$PREFIX"}"
+            [[ ${MANAGED_X[$rel_child]:-} == 1 && $DRY_RUN -eq 1 ]] && continue
+            die "$path boş değil ($rel_child); x sadece boş dizini kaldırır"
+        done < <(find "$dest" -mindepth 1 -maxdepth 1 -print0)
+    fi
+    log "- kaldır $path$([[ -L $dest ]] && echo " (link -> $(readlink "$dest"))")$([[ $is_dir -eq 1 ]] && echo " (boş dizin)")"
     [[ $DRY_RUN -eq 1 ]] && { N_CHANGED=$((N_CHANGED + 1)); return 0; }
     backup "$dest"                                # geri alma bu yedekten geri getirir
-    rm -f "$dest"
+    if [[ $is_dir -eq 1 ]]; then rmdir "$dest"; else rm -f "$dest"; fi
     mark_changed "$dest" "$action"
 }
 
