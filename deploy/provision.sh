@@ -145,8 +145,10 @@ else
     tables="$(sql -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DB_NAME'")"
     if [[ $tables -eq 0 ]]; then
         # schema.sql DROP TABLE içerir: SADECE boş veritabanına uygulanır.
-        log "+ şema + seed yükleniyor (veritabanı boş)"
-        if [[ $DRY_RUN -eq 0 ]]; then
+        if [[ $DRY_RUN -eq 1 ]]; then
+            log "  [önizleme] veritabanı boş: database/schema.sql + seed.sql yüklenecek"
+        else
+            log "+ şema + seed yükleniyor (veritabanı boş)"
             sql "$DB_NAME" < "$REPO_DIR/database/schema.sql"
             sql "$DB_NAME" < "$REPO_DIR/database/seed.sql"
         fi
@@ -154,8 +156,18 @@ else
         log "  şema var ($tables tablo) — dokunulmadı (değişiklikler: deploy/migrate.sh)"
     fi
 
-    log "  www-data yetkileri uygulanıyor (deploy/sql/grants.sql)"
-    if [[ $DRY_RUN -eq 0 ]]; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+        # Önizlemede grants.sql ÇALIŞTIRILMAZ; sadece mevcut durum ve uygulanacaklar gösterilir.
+        log "  [önizleme] mevcut www-data yetkileri:"
+        if [[ -n "$(sql -e "SELECT 1 FROM mysql.global_priv WHERE user='www-data' AND host='localhost'")" ]]; then
+            sql -e "SHOW GRANTS FOR \`www-data\`@\`localhost\`" | sed 's/^/      /'
+        else
+            log "      (www-data kullanıcısı yok)"
+        fi
+        log "  [önizleme] gerçek çalıştırmada uygulanacak (deploy/sql/grants.sql, idempotent):"
+        grep -vE '^[[:space:]]*(--|$)' "$REPO_DIR/deploy/sql/grants.sql" | sed 's/^/      /'
+    else
+        log "  www-data yetkileri uygulanıyor (deploy/sql/grants.sql)"
         sql < "$REPO_DIR/deploy/sql/grants.sql"
     fi
 
