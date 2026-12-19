@@ -1,0 +1,79 @@
+# SecureCore — proje notları (Claude ve geliştiriciler için)
+
+Kurumsal bir IT ortamını simüle eden, sadece yetkili adminlerin girebildiği sunucu izleme ve
+güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlatılabilir olmalı.**
+
+## Ortam
+- Ubuntu Server VM (VirtualBox), 2 vCPU, 5.3 GB RAM, GPU yok. Hostname: `secorecore-srv01`.
+- nginx (HTTPS, sadece `127.0.0.1:443`) → PHP 8.5-FPM (`/run/php/php8.5-fpm.sock`, `www-data`)
+  → MariaDB `securecore_db` (`www-data`, unix_socket kimlik doğrulama, şifresiz).
+- Python güvenlik toplayıcısı (`securecore-security.timer`, 30 sn) → `/var/lib/securecore/security.json`
+  (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz.
+- Departmanlar: Linux grupları `it hr finance management`, simülasyon kullanıcıları
+  `ituser hruser financeuser manager`, klasörler `/srv/securecore/<dept>` (`root:<dept> 2770`, setgid).
+
+## Erişim topolojisi — DIŞARIDA KALMA RİSKİ
+```
+Windows host ──VirtualBox NAT──► VM enp0s3 10.0.2.15
+  host:2222 → 22    SSH (TEK yönetim kanalı)
+  host:9090 → 9090  Cockpit (tünele taşınması planlı)
+Panel: ssh -p 2222 -L 8443:127.0.0.1:443 ... → https://127.0.0.1:8443
+```
+- SSH bağlantıları sunucuya **10.0.2.2**'den, panel istekleri **127.0.0.1**'den gelir.
+- 22/tcp (sshd + UFW) hiçbir koşulda daraltılmaz; `ListenAddress` değiştirilmez.
+- fail2ban `ignoreip` içinde `127.0.0.1/8 ::1 10.0.2.2` olmak zorunda.
+- IP tabanlı web login engelleme anlamsız (hep 127.0.0.1) → kullanıcı adı bazlı kademeli gecikme.
+
+## Repo yapısı
+| Yol | Ne |
+|---|---|
+| `rootfs/` | Sistemdeki gerçek yolların birebir aynası (`rootfs/etc/x` → `/etc/x`) |
+| `deploy/manifest` | rootfs'teki **her** dosyanın sahip/grup/izin/aksiyonu (listede yoksa kurulmaz) |
+| `deploy/install.sh` | rootfs → sistem (idempotent, atomik, yedekli, doğrulamalı) |
+| `deploy/provision.sh` | rootfs dışı parçalar: gruplar/kullanıcılar, /srv klasörleri, DB+yetkiler, TLS |
+| `deploy/create-admin.sh` | Panel admin'i oluşturur (şifre gizli okunur) |
+| `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
+| `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
+| `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
+
+Panel kodu: `/etc/securecore/*.php` (web kökü **dışında**: guard, auth, gate'ler),
+`/var/www/securecore/` (login.php, statik dosyalar, api). nginx sadece açıkça listelenen
+yolları servis eder, diğer her şey 404.
+
+## Komutlar
+```bash
+sudo deploy/provision.sh --dry-run && sudo deploy/provision.sh   # sıfır kurulumda önce
+sudo deploy/install.sh --dry-run                                   # farkları gör
+sudo deploy/install.sh                                             # kur (+ gerekli reload)
+sudo deploy/migrate.sh --status && sudo deploy/migrate.sh
+deploy/install.sh --prefix /tmp/sc-test                            # root'suz test kurulumu
+```
+Hızlı sağlık kontrolü:
+```bash
+curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1/            # 302 (login'e)
+curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1/api/status.php  # 401 (oturumsuz)
+systemctl --failed --no-legend; sudo nginx -t
+```
+
+## Kurallar
+- **sshd asla restart edilmez.** SSH/UFW/ağ değişiklikleri önce kullanıcıya açıklanır ve onay alınır;
+  SSH değişikliği: `sshd -t` → mevcut oturum açıkken `reload` → ikinci oturumla test.
+- **Gizli bilgi repoya girmez:** TLS anahtarı (`*.key`), şifreler, `users` tablosu/hash'ler, `.env`.
+  Commit öncesi `git diff --cached` kontrol edilir.
+- sudo gerektiren her adım uygulanmadan önce açıklanır (Claude'un şifresiz sudo'su yoktur; komutları
+  kullanıcı çalıştırır).
+- Sistem dosyası değişikliği **önce repoda** yapılır, sonra `install.sh` ile kurulur — sunucuda elle
+  düzenleme yapılmaz (yapılırsa hemen repoya alınır).
+- Yeni rootfs dosyası → `deploy/manifest`'e satır eklenmeden install.sh çalışmaz (bilinçli).
+- Şema değişikliği → yeni migration dosyası; uygulanmış migration düzenlenmez.
+- Her tamamlanan adımdan sonra anlamlı commit; **push için kullanıcıya sorulur.**
+- Plan aşamalarının (0, 1A, 1B, 1C, 2, 3, 4) her birinin sonunda durulur: yapılanların özeti,
+  test adımları, 2–3 cümlelik mülakat notu (Türkçe); onay olmadan sonraki bölüme geçilmez.
+
+## Kod kuralları
+- PHP: tüm DB erişimi PDO prepared statement; çıktı `htmlspecialchars`;
+  state değiştiren her istek POST + CSRF (`sc_csrf()`); yetki kontrolü `guard.php` üzerinden.
+- JS: sunucudan gelen veri DOM'a **`textContent`** ile yazılır (`innerHTML` sadece sabit şablonlar için).
+- Web süreci (`www-data`) root yetkisi gerektiren hiçbir işlem yapmaz (sudoers girdisi yok);
+  gerekiyorsa systemd path/timer + root'un okuduğu istek dosyası deseni kullanılır.
+- Her güvenlik kararı `SECURITY.md`'de gerekçesiyle belgelenir.
