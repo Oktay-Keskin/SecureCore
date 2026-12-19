@@ -31,13 +31,21 @@ esac
 
 sql() { mariadb --batch --skip-column-names "$DB" "$@"; }
 
-sql -e "CREATE TABLE IF NOT EXISTS schema_migrations (
-          version    VARCHAR(100) NOT NULL PRIMARY KEY,
-          applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+has_table="$(sql -e "SELECT COUNT(*) FROM information_schema.tables
+                      WHERE table_schema='$DB' AND table_name='schema_migrations'")"
+# --status salt-okunurdur: takip tablosu yoksa oluşturmaz, "hiçbiri uygulanmadı" sayar
+if [[ $has_table -eq 0 && $STATUS_ONLY -eq 0 ]]; then
+    sql -e "CREATE TABLE schema_migrations (
+              version    VARCHAR(100) NOT NULL PRIMARY KEY,
+              applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    has_table=1
+fi
 
 declare -A APPLIED=()
-while read -r v; do [[ -n $v ]] && APPLIED[$v]=1; done < <(sql -e "SELECT version FROM schema_migrations")
+if [[ $has_table -gt 0 ]]; then
+    while read -r v; do [[ -n $v ]] && APPLIED[$v]=1; done < <(sql -e "SELECT version FROM schema_migrations")
+fi
 
 shopt -s nullglob
 files=("$MIG_DIR"/[0-9][0-9][0-9]_*.sql)
