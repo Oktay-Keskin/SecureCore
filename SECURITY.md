@@ -24,6 +24,12 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   kilitler. Bunun yerine veritabanında `next_allowed_at` tutulur.
 - Var olmayan kullanıcı adları da sayılır, böylece yanıt farkından hesap varlığı anlaşılamaz.
 - nginx `limit_req` (dakikada 6 POST) genel hız sınırı olarak ayrıca durur (derinlemesine savunma).
+- **Bilinen sınırlama:** nginx `limit_req` IP'ye göre sayar; tünel nedeniyle bütün istemciler
+  `127.0.0.1` olarak göründüğü için bu limit pratikte **herkes için ortak tek bir kovadır**. Biri
+  limiti doldurursa, o dakika içinde diğer adminler de 429 alır. Tek admin'li bir lab için kabul
+  edildi. Çok kullanıcılı bir kurulumda istemci IP'si korunmalı (örn. tünel yerine VPN veya
+  `proxy_protocol`) ya da limit anahtarı değiştirilmelidir. Kullanıcı adı bazlı gecikme bu
+  sorundan etkilenmez.
 - Aynı mekanizma Aşama 3'teki çalışan portalında da kullanılacak (`scope = 'portal'`).
 
 ### Kullanıcı adı tespitine karşı

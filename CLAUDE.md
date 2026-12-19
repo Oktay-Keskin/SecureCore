@@ -31,14 +31,31 @@ Panel: ssh -p 2222 -L 8443:127.0.0.1:443 ... → https://127.0.0.1:8443
 | `deploy/manifest` | rootfs'teki **her** dosyanın sahip/grup/izin/aksiyonu (listede yoksa kurulmaz); `x` = sistemde olmaması gereken yol |
 | `deploy/install.sh` | rootfs → sistem (idempotent, atomik, yedekli, doğrulamalı) |
 | `deploy/provision.sh` | rootfs dışı parçalar: gruplar/kullanıcılar, /srv klasörleri, DB+yetkiler, TLS |
-| `deploy/create-admin.sh` | Panel admin'i oluşturur (şifre gizli okunur) |
+| `deploy/create-admin.sh` | Panel admin'i oluşturur / `--reset` ile şifre sıfırlar (gizli okunur, eski oturumları düşürür) |
 | `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
 
-Panel kodu: `/etc/securecore/*.php` (web kökü **dışında**: guard, auth, gate'ler),
-`/var/www/securecore/` (login.php, statik dosyalar, api). nginx sadece açıkça listelenen
-yolları servis eder, diğer her şey 404.
+Panel kodu (web kökü **dışında**, `/etc/securecore/`):
+| Dosya | Görev |
+|---|---|
+| `auth.php` | PDO bağlantısı, oturum ayarları, CSRF |
+| `guard.php` | `sc_require_admin()`: oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi kontrolü |
+| `dashboard.php` | `/` → `index.html` şablonu (`{{CSRF_TOKEN}}`, `{{USERNAME}}` kaçışlanarak) |
+| `status-gate.php` | `GET /api/status.php` → modülleri birleştirip JSON döner |
+| `logout.php` | `POST /logout.php` (CSRF) |
+| `lib/audit.php`, `lib/throttle.php` | denetim kaydı, kullanıcı adı bazlı kademeli gecikme |
+| `lib/system.php` | CPU/RAM/disk/ağ (varsayılan rota arayüzü otomatik bulunur) |
+| `lib/services.php` | izlenen systemd birimleri (`SC_MONITORED_UNITS`) |
+| `lib/identity.php` | panel hesapları ↔ Linux hesapları/grupları (`departments.linux_group`, `users.linux_username`) |
+| `lib/departments.php` | `/srv/securecore/<grup>` izin/setgid uyumu |
+| `lib/security.php` | `security.json` okuma + kural tabanlı uyarılar |
+
+Web kökü `/var/www/securecore/` sadece `login.php` ve statik dosyaları içerir. nginx sadece açıkça
+listelenen yolları servis eder, diğer her şey 404.
+
+**Dağıtım sırası:** kod yeni bir kolona/tabloya bağlıysa önce `sudo deploy/migrate.sh`, sonra
+`sudo deploy/install.sh` (tersi sırada login/guard hata verir).
 
 ## Komutlar
 ```bash

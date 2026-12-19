@@ -6,7 +6,7 @@ sc_require_admin();
 header('Content-Type: text/html; charset=UTF-8');
 
 // index.html statik bir şablondur; sadece sunucu tarafında bilinen değerler
-// (çıkış formu için CSRF token'ı) HTML'e kaçışlanarak yerleştirilir.
+// (çıkış formu için CSRF token'ı, oturumdaki kullanıcı adı) HTML'e KAÇIŞLANARAK yerleştirilir.
 $html = file_get_contents('/var/www/securecore/index.html');
 
 if ($html === false) {
@@ -14,8 +14,9 @@ if ($html === false) {
     exit('Dashboard unavailable.');
 }
 
-echo str_replace(
-    '{{CSRF_TOKEN}}',
-    htmlspecialchars($_SESSION['csrf'] ?? '', ENT_QUOTES, 'UTF-8'),
-    $html
-);
+$e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+
+echo strtr($html, [
+    '{{CSRF_TOKEN}}' => $e((string) ($_SESSION['csrf'] ?? '')),
+    '{{USERNAME}}'   => $e((string) ($_SESSION['username'] ?? '')),
+]);

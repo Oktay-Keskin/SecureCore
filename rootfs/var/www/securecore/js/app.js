@@ -48,8 +48,8 @@ function setStatus(message, color) {
     status.replaceChildren(dot, message);
 }
 
-stats[2].querySelector("p").textContent = "Server Uptime";
-stats[1].querySelector("p").textContent = "Configured Services";
+stats[2].querySelector("p").textContent = "Failed Logins (24h)";
+stats[1].querySelector("p").textContent = "Active Service Units";
 
 document.querySelector(".large-card .card-head span")
     .textContent = "Last verified";
@@ -206,7 +206,10 @@ async function updateDashboard() {
         updateServices(data.services);
         updateChart(data);
         updateSecurity(data.security);
-        updateUsers(data.users);
+        updateUsers(data.identity);
+        updateAlerts(data.alerts);
+        updateDepartments(data.folders);
+        updateStats(data);
 
         updateMetric(0, data.cpu + "%", "Live", data.cpu);
 
@@ -224,15 +227,14 @@ async function updateDashboard() {
             data.disk
         );
 
+        const net = data.network || {};
         updateMetric(
             3,
-            data.network_rx_mbps.toFixed(3) + " Mbps",
-            "RX | TX: " + data.network_tx_mbps + " Mbps",
+            net.rx_mbps === null || net.rx_mbps === undefined
+                ? "--" : net.rx_mbps.toFixed(3) + " Mbps",
+            `${net.interface || "?"} · RX | TX: ${net.tx_mbps ?? "--"} Mbps`,
             null
         );
-
-        stats[2].querySelector("h3").textContent =
-            formatUptime(data.uptime);
 
         setStatus("API Connected", "#2bff88");
 
@@ -241,6 +243,9 @@ async function updateDashboard() {
         updateChart(null);
         updateSecurity(null);
         updateUsers(null);
+        updateAlerts(null);
+        updateDepartments(null);
+        updateStats(null);
         setStatus("API Offline", "#ff4757");
 
         cards.forEach(card => {
@@ -249,8 +254,6 @@ async function updateDashboard() {
                 "Unavailable";
             card.querySelector(".progress-fill").style.width = "0%";
         });
-
-        stats[2].querySelector("h3").textContent = "--";
 
         console.error(error);
     } finally {
@@ -518,13 +521,6 @@ function createSecurityCenter() {
     document.getElementById("networkTopology").after(panel);
 
     navigation["Security"] = "#securityCenter";
-
-    document.querySelectorAll(".card h3").forEach(heading => {
-        if (heading.textContent.trim() === "Security Alerts") {
-            const oldCard = heading.closest(".card");
-            if (oldCard) oldCard.hidden = true;
-        }
-    });
 }
 
 function setSecurityValue(id, value, state) {
@@ -633,13 +629,13 @@ function createUserManagement() {
         <div class="security-grid">
             <div class="security-tile">
                 <span class="security-icon">👥</span>
-                <p>Linux Accounts</p>
+                <p>Panel Accounts</p>
                 <strong id="userCount">--</strong>
             </div>
 
             <div class="security-tile">
                 <span class="security-icon">🏢</span>
-                <p>Verified Groups</p>
+                <p>Linux Dept. Accounts</p>
                 <strong id="groupCount">--</strong>
             </div>
 
@@ -664,8 +660,169 @@ function createUserManagement() {
     navigation["Users"] = "#userManagement";
 }
 
-function updateUsers(users) {
+function userRow(initials, title, subtitle, badgeText, color) {
+    const row = document.createElement("div");
+    row.className = "user-row";
+
+    const avatar = document.createElement("div");
+    avatar.className = "user-avatar";
+    avatar.textContent = initials;
+
+    const info = document.createElement("div");
+    info.className = "user-info";
+    const name = document.createElement("strong");
+    name.textContent = title;
+    const sub = document.createElement("p");
+    sub.textContent = subtitle;
+    info.append(name, sub);
+
+    const badge = document.createElement("span");
+    badge.className = "user-state";
+    badge.textContent = badgeText;
+    badge.style.color = color;
+
+    row.append(avatar, info, badge);
+    return row;
+}
+
+const ISSUE_TEXT = {
+    linux_account_missing: "Linux account missing",
+    not_in_department_group: "Not in department group",
+    department_group_missing: "Department group missing"
+};
+
+// Panel hesapları (MariaDB) + departman gruplarındaki Linux hesapları
+function updateUsers(identity) {
     createUserManagement();
+
+    const list = document.getElementById("userList");
+    const status = document.getElementById("userStatus");
+    list.replaceChildren();
+
+    if (!identity || !identity.summary) {
+        ["userCount", "groupCount", "accessIssues"].forEach(id => {
+            document.getElementById(id).textContent = "--";
+        });
+        status.textContent = "Data unavailable";
+        status.style.color = "#fbbf24";
+        return;
+    }
+
+    const sum = identity.summary;
+    setSecurityValue("userCount", `${sum.panel_active}/${sum.panel_users}`, "info");
+    setSecurityValue("groupCount", sum.linux_members, "info");
+    setSecurityValue("accessIssues", sum.issues, sum.issues === 0 ? "good" : "bad");
+
+    status.textContent = "LIVE IDENTITY MONITORING";
+    status.style.color = "#34d399";
+
+    identity.panel_users.forEach(u => {
+        const issues = u.issues.map(i => ISSUE_TEXT[i] || i);
+        const linux = u.linux_username ? `Linux: ${u.linux_username}` : "Web-only account";
+        const badge = !u.active ? "Inactive"
+            : issues.length ? issues.join(", ")
+            : "✓ Active";
+        const color = !u.active ? "#94a3b8" : issues.length ? "#ff4757" : "#34d399";
+        list.append(userRow(
+            u.username.slice(0, 2).toUpperCase(),
+            u.username,
+            `Panel · ${u.role} · ${u.department || "no department"} · ${linux}`,
+            badge, color
+        ));
+    });
+
+    identity.linux_members.forEach(m => {
+        list.append(userRow(
+            m.username.slice(0, 2).toUpperCase(),
+            m.username,
+            `Linux · ${m.department} (${m.group})${m.login_shell ? "" : " · no login shell"}`,
+            m.panel_account ? `Panel: ${m.panel_account}` : "No panel account",
+            m.panel_account ? "#34d399" : "#94a3b8"
+        ));
+    });
+
+    identity.group_issues.forEach(g => {
+        list.append(userRow("!", g.group, `${g.department} · Linux group missing`, "Issue", "#ff4757"));
+    });
+}
+
+const SEVERITY_COLOR = {
+    critical: "#ff4757",
+    warning: "#fbbf24",
+    info: "#38bdf8",
+    ok: "#34d399"
+};
+
+// Canlı güvenlik uyarıları (sunucuda kural tabanlı üretilir)
+function updateAlerts(alerts) {
+    const list = document.querySelector(".alerts");
+    if (!list) return;
+    list.replaceChildren();
+
+    const head = list.closest(".card").querySelector(".card-head span");
+
+    if (!Array.isArray(alerts)) {
+        const li = document.createElement("li");
+        li.textContent = "Security data unavailable";
+        list.append(li);
+        head.textContent = "Unavailable";
+        return;
+    }
+
+    const problems = alerts.filter(a => a.severity === "critical" || a.severity === "warning").length;
+    head.textContent = problems ? `${problems} issue(s)` : "All clear";
+    head.style.color = problems ? "#fbbf24" : "#34d399";
+
+    alerts.forEach(a => {
+        const li = document.createElement("li");
+        li.textContent = a.message;
+        li.style.color = SEVERITY_COLOR[a.severity] || "";
+        li.title = a.severity.toUpperCase();
+        list.append(li);
+    });
+}
+
+// Departman klasörleri: /srv/securecore/<grup> izin/setgid uyumu
+function updateDepartments(folders) {
+    const list = document.querySelector(".dept-list");
+    if (!list) return;
+    list.replaceChildren();
+
+    const head = list.closest(".card").querySelector(".card-head span");
+
+    if (!folders || !Array.isArray(folders.folders)) {
+        head.textContent = "Unavailable";
+        return;
+    }
+
+    head.textContent = `${folders.compliant}/${folders.total} folders compliant`;
+    head.style.color = folders.issues ? "#fbbf24" : "#34d399";
+
+    folders.folders.forEach(f => {
+        const item = document.createElement("div");
+        item.className = "dept";
+        const ok = f.exists && f.issues.length === 0;
+        item.textContent = `${f.department} — ${f.exists ? `${f.owner}:${f.group} ${f.mode}` : "missing"}`
+            + (ok ? " ✓" : ` ⚠ ${f.issues.join(", ")}`);
+        item.title = `${f.path} (expected ${f.expected || "root:<group> 2770"})`;
+        item.style.color = ok ? "" : "#fbbf24";
+        list.append(item);
+    });
+}
+
+function updateStats(data) {
+    const st = data && data.stats;
+    stats[0].querySelector("h3").textContent = st ? st.departments : "--";
+    stats[2].querySelector("h3").textContent = st ? st.failed_logins : "--";
+    stats[2].querySelector("h3").style.color = st && st.failed_logins > 0 ? "#fbbf24" : "";
+
+    const sub = document.querySelector(".topbar p");
+    sub.textContent = data
+        ? `${data.hostname} · ${data.network?.ip || "no IP"} · uptime ${formatUptime(data.uptime)}`
+        : "Monitoring unavailable";
+}
+
+createUserManagement();
 
     const list = document.getElementById("userList");
     const status = document.getElementById("userStatus");

@@ -35,17 +35,25 @@ f /etc/securecore/logout.php                             root  www-data 0640 non
 d /etc/securecore/lib                                    root  www-data 0750 none
 f /etc/securecore/lib/audit.php                          root  www-data 0640 none
 f /etc/securecore/lib/throttle.php                       root  www-data 0640 none
+f /etc/securecore/lib/system.php                         root  www-data 0640 none
+f /etc/securecore/lib/services.php                       root  www-data 0640 none
+f /etc/securecore/lib/identity.php                       root  www-data 0640 none
+f /etc/securecore/lib/departments.php                    root  www-data 0640 none
+f /etc/securecore/lib/security.php                       root  www-data 0640 none
 
 # --- Web kökü (nginx sadece belirli yolları servis eder)
 d /var/www/securecore                                    root  www-data 0750 none
-d /var/www/securecore/api                                root  www-data 0750 none
 d /var/www/securecore/css                                root  www-data 0750 none
 d /var/www/securecore/js                                 root  www-data 0750 none
 f /var/www/securecore/index.html                         root  www-data 0640 none
 f /var/www/securecore/login.php                          root  www-data 0640 none
-f /var/www/securecore/api/status.php                     root  www-data 0640 none
 f /var/www/securecore/css/style.css                      root  www-data 0640 none
 f /var/www/securecore/js/app.js                          root  www-data 0640 none
+# Eski API kodu web kökündeydi; artık /etc/securecore/status-gate.php + lib/ (web kökü dışında).
+# Önce dosya, sonra boş dizin kaldırılır. assets/ hiç kullanılmayan boş bir dizindi.
+x /var/www/securecore/api/status.php                     -     -        -    none
+x /var/www/securecore/api                                -     -        -    none
+x /var/www/securecore/assets                             -     -        -    none
 
 # --- Güvenlik toplayıcısı (root çalışır, çıktıyı www-data okur)
 f /usr/local/sbin/securecore-security-collect            root  root     0750 none
