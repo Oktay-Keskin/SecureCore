@@ -47,7 +47,8 @@ function sc_require_admin(bool $api = false): void {
     try {
         $pdo = sc_db();
         $stmt = $pdo->prepare("
-            SELECT users.is_active, roles.role_name
+            SELECT users.is_active, roles.role_name,
+                   UNIX_TIMESTAMP(users.password_changed_at) AS password_changed_ts
             FROM users
             JOIN roles ON users.role_id = roles.id
             WHERE users.id = ?
@@ -61,10 +62,23 @@ function sc_require_admin(bool $api = false): void {
         sc_deny($api, 503);
     }
 
-    if (!$row || (int) $row['is_active'] !== 1 || $row['role_name'] !== 'admin') {
+    // Şifre bu oturum açıldıktan SONRA değiştiyse (örn. ele geçirilme şüphesiyle sıfırlandıysa)
+    // eski oturum geçersizdir.
+    $passwordChangedAfterLogin = $row && $row['password_changed_ts'] !== null
+        && (int) $row['password_changed_ts'] >= (int) $_SESSION['created_at'];
+
+    $revokeReason = match (true) {
+        !$row                              => 'account removed',
+        (int) $row['is_active'] !== 1      => 'account inactive',
+        $row['role_name'] !== 'admin'      => 'no longer admin',
+        $passwordChangedAfterLogin         => 'password changed after login',
+        default                            => null,
+    };
+
+    if ($revokeReason !== null) {
         try {
             sc_audit($pdo, 'SESSION_REVOKED', $row ? (int) $_SESSION['user_id'] : null,
-                'Session rejected: account inactive, removed or no longer admin',
+                "Session rejected: {$revokeReason}",
                 (string) ($_SESSION['username'] ?? ''));
         } catch (Throwable $e) {
             error_log('SecureCore audit error: ' . $e->getMessage());
