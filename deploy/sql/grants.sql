@@ -19,3 +19,7 @@ GRANT SELECT, UPDATE (`last_login`)
                                 ON `securecore_db`.`users`       TO `www-data`@`localhost`;
 -- Denetim kaydı: sadece ekleme (append-only). Silme/güncelleme yok.
 GRANT INSERT                    ON `securecore_db`.`audit_logs`  TO `www-data`@`localhost`;
+
+-- Not: Bu dosya sadece başlangıç şemasındaki tabloları kapsar. Migration ile gelen
+-- tabloların yetkileri, o migration dosyasının içinde verilir (tablo oluşmadan
+-- GRANT verilemeyeceği için). Örn. login_throttle → 001_login_hardening.sql

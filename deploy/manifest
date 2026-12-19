@@ -30,6 +30,9 @@ f /etc/securecore/auth.php                               root  www-data 0640 non
 f /etc/securecore/guard.php                              root  www-data 0640 none
 f /etc/securecore/dashboard.php                          root  www-data 0640 none
 f /etc/securecore/status-gate.php                        root  www-data 0640 none
+d /etc/securecore/lib                                    root  www-data 0750 none
+f /etc/securecore/lib/audit.php                          root  www-data 0640 none
+f /etc/securecore/lib/throttle.php                       root  www-data 0640 none
 
 # --- Web kökü (nginx sadece belirli yolları servis eder)
 d /var/www/securecore                                    root  www-data 0750 none

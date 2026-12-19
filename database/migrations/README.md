@@ -14,8 +14,8 @@ Kurallar:
 - Dosya adı `NNN_açıklama.sql`; numaralar artan sırada, bir kez uygulanan dosya **değiştirilmez**
   (düzeltme gerekirse yeni bir migration yazılır).
 - Mümkünse idempotent yazın (`CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`).
-- Uygulamanın (`www-data`) yeni bir yetkiye ihtiyacı varsa, `GRANT` aynı dosyaya yazılır ve
-  `deploy/sql/grants.sql` de güncellenir (sıfırdan kurulum için).
+- Uygulamanın (`www-data`) yeni bir yetkiye ihtiyacı varsa, `GRANT` aynı migration dosyasına
+  yazılır (`deploy/sql/grants.sql` sadece başlangıç şemasının tablolarını kapsar).
 - Gizli veri (şifre hash'i vb.) migration'a **yazılmaz**.
 
 Uygulama: `sudo deploy/migrate.sh --status`, ardından `sudo deploy/migrate.sh`.
