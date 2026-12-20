@@ -390,3 +390,40 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - *Uzun metni neden kesmiyorsunuz?* — Kullanıcının yazdığı habersizce değişmesin; 422 ile açık hata daha
   dürüst. Ayrıca DB tipleri son savunma hattı, PHP sınırı asıl kontrol.
 
+---
+
+## Aşama 3C-1 — Admin "Destek Talepleri" sayfası ve rol ayrımı
+
+**Ne yaptık**
+- `/tickets/`: tüm talepler, durum/öncelik filtresi, detay + mesaj geçmişi, personel cevabı (`sender=staff`),
+  durum geçişleri (sabit tablo; izinsiz geçiş 409, `closed` son durum).
+- Panel girişi admin/operator/viewer'a açıldı; operator ve viewer **sadece** `/tickets/`'i görür, viewer
+  yazamaz. Kontrol sunucuda (guard), arayüzde gizleme sadece kolaylık.
+- Migration 004: `www-data`'ya `tickets` üzerinde sadece `UPDATE (status)`. `create-admin.sh --role`.
+- `security_test.sh` bölüm 0 + 11: 136/136.
+
+**Neden**
+- En az yetki hem kullanıcıda hem veritabanında: helpdesk personelinin sistem paneline, panelin de talep
+  metinlerine yazma ihtiyacı yok.
+- Roller tek listeden (`SC_REALM_ROLES`): giriş ve guard ayrı listeler tutsaydı zamanla ayrışırdı.
+- Rolü yetmeyen kullanıcıya 403 ama oturumu korunur; realm/oturum bozuksa oturum yok edilir: biri
+  "yanlış sayfa", diğeri "şüpheli oturum".
+
+**Sorun → çözüm**
+- Planda `UPDATE (status, updated_at)` vardı; `updated_at` zaten `ON UPDATE CURRENT_TIMESTAMP` olduğu için
+  yetki verilmedi. Elle yazılabilir zaman damgası geçmişi tahrif etmeye kapı açardı.
+- İlk test 49 FAIL: operator hesabı oluşturulmamıştı, her istek login'e (302) düşüyordu. Kod hatası değil,
+  test tasarımı sorunu: artık tüm hesap girişleri başta doğrulanıyor, biri başarısızsa test anlaşılır bir
+  mesajla duruyor.
+- Portal girişleri bilinçli olarak başa alınmadı: gecikme testi portal nginx kovasını kullanıyor, önüne iki
+  giriş eklemek PHP 429'u yerine nginx 429'unu tetikleyebilirdi.
+
+**Olası sorular**
+- *Viewer'dan butonları gizlemek neden yetmez?* — HTML istemcinin elinde; curl ile aynı POST atılabilir.
+  Test bunu yapıyor: viewer geçerli CSRF token'ıyla POST atıyor, 403 alıyor ve veri değişmiyor.
+- *Panel ele geçirilirse UPDATE yetkisiyle ne yapılabilir?* — Sadece durum değiştirilebilir; metin, sahip
+  silinemez/değiştirilemez. Meşru her değişiklik denetim kaydında; www-data o kayıtları silemediği için
+  kaydı olmayan bir durum değişikliği tespit edilebilir.
+- *İki personel aynı talebi aynı anda güncellerse?* — UPDATE okunan eski durumu da koşul alır; ikincisi
+  satır bulamaz ve 409 "başkası değiştirdi" alır, sessizce üzerine yazmaz.
+

@@ -41,10 +41,17 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   panel/portal ortak `lib/login.php` (`sc_login`/`sc_logout`) ve `sc_guard(realm, rol)`; nginx ayrı zone
   `securecore_portal_login`. IDOR → aynı 404 + `TICKET_ACCESS_DENIED`. `deploy/create-employee.sh`.
   Test `tests/portal/security_test.sh` 62/62. Portal: https://127.0.0.1:8443/portal/
-- **Sıradaki: 3C** (KB içeriği + Ollama sohbeti + admin "Destek Talepleri"; `UPDATE(status)` için migration 004;
-  plan dosyasına bakılır; başlamadan kullanıcı onayı).
+- **3C-1 tamamlandı** (2026-12-20, uygulandı + push): `/tickets/` (liste/filtre, detay, personel cevabı,
+  durum geçişleri; izinsiz geçiş 409, `closed` son durum). Panel realm'i admin/operator/viewer
+  (`SC_REALM_ROLES`, giriş+guard ortak); operator/viewer sadece `/tickets/` (dashboard/API 403, oturum
+  korunur, `ACCESS_DENIED_ROLE`); POST sadece admin/operator. Migration 004: sadece `UPDATE (status)`
+  (`updated_at` otomatik). `create-admin.sh --role`. Test `security_test.sh <A> <B> <admin> <oper> <viewer>` 136/136.
+- **Sıradaki: 3C-2** (portal helpdesk sohbeti: KB içeriği + FULLTEXT + Ollama, model çıktısı güvenilmez,
+  prompt injection testleri, sohbetten ticket; plan dosyasına bakılır; başlamadan kullanıcı onayı).
 - **Aşama 4 notu:** sürüm metni tutarsız — giriş sayfalarında "SecureCore V3.0", panelde "Version 1.1".
   Tek sürüm kaynağına bağlanacak (örn. `/etc/securecore/version` → PHP şablonlara basar).
+  Demo hesaplarının (çalışan/operator/viewer/admin) şifreleri yayından önce `--reset` ile değiştirilecek;
+  demo verisini (ticket'lar, test kayıtları) sıfırlayan bir script yazılacak.
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -95,19 +102,19 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
 | `deploy/install.sh` | rootfs → sistem (idempotent, atomik, yedekli, doğrulamalı) |
 | `deploy/provision.sh` | rootfs dışı parçalar: gruplar/kullanıcılar, /srv klasörleri, DB+yetkiler, TLS |
 | `deploy/create-employee.sh` | Portal çalışanı oluşturur (`<user> <it\|hr\|finance\|management>`) / `--reset`; rol hep `employee` |
-| `deploy/create-admin.sh` | Panel admin'i oluşturur / `--reset` ile şifre sıfırlar (gizli okunur, eski oturumları düşürür) |
+| `deploy/create-admin.sh` | Panel kullanıcısı oluşturur (`--role admin\|operator\|viewer`, varsayılan admin) / `--reset` ile şifre sıfırlar (gizli okunur, eski oturumları düşürür) |
 | `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
 | `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
-| `tests/portal/security_test.sh` | Portal güvenlik testi (curl; IDOR, realm, CSRF, XSS, limitler); `<A> <B> [admin]`, şifreler gizli sorulur |
+| `tests/portal/security_test.sh` | Portal + `/tickets/` güvenlik testi (curl; IDOR, realm, roller, CSRF, XSS, limitler); `<A> <B> [admin\|-] [operator viewer]`, şifreler gizli sorulur, giriş başarısızsa durur |
 | `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları |
 
 Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | Dosya | Görev |
 |---|---|
 | `auth.php` | PDO bağlantısı, oturum ayarları, CSRF |
-| `guard.php` | `sc_guard(realm, rol)` → `sc_require_admin()` / `sc_require_employee()`: oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi kontrolü |
+| `guard.php` | `sc_guard(realm, [roller])` → `sc_require_admin()` / `sc_require_panel([...])` / `sc_require_employee()`: `SC_REALM_ROLES`, oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi; rol yetmezse 403 |
 | `dashboard.php` | `/` → `index.html` şablonu (`{{CSRF_TOKEN}}`, `{{USERNAME}}` kaçışlanarak) |
 | `api/status.php` | `GET /api/status.php` → modülleri birleştirip JSON döner |
 | `api/logs.php` | `GET /api/logs.php` → denetim kayıtları (sayfalama, filtre) |
@@ -115,6 +122,7 @@ Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | `logout.php` | `POST /logout.php` (CSRF) |
 | `lib/login.php` | `sc_login()` / `sc_logout()`: panel ve portal için ortak giriş/çıkış |
 | `lib/tickets.php` | ticket doğrulama + sahibe göre sorgular (IDOR'a karşı `id AND user_id`) |
+| `tickets/*.php` | `/tickets/` personel sayfası (index, ticket; `layout.php` include) — GET admin/operator/viewer, POST admin/operator |
 | `portal/*.php` | `/portal/` (index, ticket, login, logout; `layout.php` sadece include) — `sc_require_employee()` |
 | `lib/audit.php`, `lib/throttle.php` | denetim kaydı, kullanıcı adı bazlı kademeli gecikme |
 | `lib/system.php` | CPU/RAM/disk/ağ (varsayılan rota arayüzü otomatik bulunur) |

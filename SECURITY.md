@@ -46,7 +46,7 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
 ### Kullanıcı adı tespitine karşı
 - Kullanıcı yoksa da bir bcrypt işlemi yapılır; yanıt süresi aynı kalır (ölçüm: ~345 ms vs ~338 ms).
 - Hata mesajı her durumda aynıdır; ret nedeni (`unknown_user`, `bad_password`, `inactive_account`,
-  `not_admin`) sadece admin'in gördüğü denetim kaydına yazılır.
+  `not_admin_or_operator_or_viewer` / `not_employee`) sadece admin'in gördüğü denetim kaydına yazılır.
 - Ödünleşim: denenen kullanıcı adları kaydedilir; kullanıcı yanlışlıkla şifresini kullanıcı adı
   alanına yazarsa bu kayda düşer. Denetim kayıtlarını sadece adminler görebildiği için kabul edildi.
 
@@ -115,7 +115,8 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   kimliği kabul eder. Bir realm'in oturum kimliği diğerinin çerezine elle yazılırsa o oturum yüklenirdi.
   Bu yüzden girişte oturuma `realm` yazılır; `sc_guard(realm, rol)` hem realm'i hem rolü doğrular,
   uymazsa oturumu **yok eder** (test edildi: iki yönde de 401/302, sonra asıl oturum da geçersiz).
-- Rol kontrolü ikinci katman: panel sadece `admin`, portal sadece `employee`; admin portal girişinde
+- Rol kontrolü ikinci katman: panel `admin/operator/viewer` (3C-1'den beri; uç bazında ayrıca daraltılır,
+  bkz. "Destek Talepleri"), portal sadece `employee`; admin portal girişinde
   `not_employee` ile reddedilir. Her istekte DB'den aktiflik/rol/şifre değişimi doğrulanır (panelle aynı).
 - Ödünleşim: realm eklendiğinde mevcut panel oturumları bir kez düştü (eski oturumlarda işaret yoktu).
 ### Aynı koruma, aynı kod
@@ -143,13 +144,59 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   çeviriyordu — panelin çıkışında da; yönlendirme kaldırıldı.)
 ### Veritabanı yetkileri
 - `www-data`: `tickets`, `ticket_messages` → sadece `SELECT, INSERT`; `kb_articles` → `SELECT`.
-  `UPDATE/DELETE` yok: portal ele geçirilse bile mevcut talepler değiştirilemez/silinemez. Durum
-  değişikliği (admin "Destek Talepleri", 3C) için `UPDATE (status)` ayrı migration'la verilecek.
+  `UPDATE/DELETE` yok: portal ele geçirilse bile mevcut talepler silinemez, metinleri değiştirilemez.
+  3C-1'de durum değişikliği için sadece `UPDATE (status)` verildi (bkz. "Destek Talepleri").
 - Talep açan kullanıcı silinemez (FK `RESTRICT`): geçmiş kaybolmasın, hesap pasifleştirilir.
 - Demo çalışanlar `deploy/create-employee.sh` ile: şifre `read -s` iki kez, PHP'ye stdin'den; rol hep
   `employee`; `--reset` sadece çalışan hesaplarında.
 - Doğrulama: `tests/portal/security_test.sh` (62 kontrol: IDOR, realm, CSRF, XSS, uzunluk/enum,
   gecikme, nginx limiti, çıkış).
+
+## Destek Talepleri — personel sayfası (Aşama 3C-1)
+`/tickets/`: tüm talepler, durum/öncelik filtresi, detay + mesaj geçmişi, personel cevabı, durum değişikliği.
+Sunucuda üretilen sayfalar (JS yok), portalla ortak `h()` ve CSRF kontrolü.
+
+### Roller ve yetki (sunucuda)
+| Rol | Dashboard / API / tarama | `/tickets/` GET | `/tickets/` POST (cevap, durum) |
+|---|---|---|---|
+| admin | ✓ | ✓ | ✓ |
+| operator | 403 | ✓ | ✓ |
+| viewer | 403 | ✓ | **403** |
+- Panel realm'i artık 3 rolü kabul eder (`SC_REALM_ROLES`, giriş ve guard **aynı** listeyi kullanır → ayrışamaz).
+  Her uç ayrıca kendi listesini ister: `sc_require_admin()` (değişmedi) ve `sc_require_panel([...])`.
+- `ticket.php`'de rol listesi metoda göre seçilir: POST → `admin/operator`. Viewer'a form gösterilmez ama bu
+  **yetki kontrolü değildir**; elle atılan POST guard'da, CSRF ve iş mantığından önce 403 alır (test edildi:
+  geçerli token'la bile 403, veri değişmedi).
+- Rol yetmezse **oturum silinmez** (403 + `ACCESS_DENIED_ROLE` kaydı): operator yanlışlıkla dashboard'a
+  gidince dışarı atılmamalı. Realm uyuşmazlığı/süre dolması ise eskisi gibi oturumu yok eder.
+- Rol DB'de değişirse (örn. operator → viewer) oturum bir sonraki istekte düşer (`role is no longer …`):
+  eski rolün yetkisi oturumda kalamaz.
+- Operator/viewer girişten sonra `/tickets/`'e yönlenir; menüdeki "Dashboard" linki sadece admin'e gösterilir.
+
+### Migration 004: `GRANT UPDATE (status) ON tickets`
+- **Neden gerekli:** durum değişikliği, 003'teki `SELECT, INSERT` ile yapılamaz.
+- **Neden sadece `status`:** konu, sahip (`user_id`), departman, kategori, öncelik ve `created_at` değiştirilemez:
+  talep başkasına aktarılamaz, çalışanın yazdığı sonradan değiştirilemez. `DELETE` yok.
+- **`updated_at` için yetki yok:** sütun `ON UPDATE CURRENT_TIMESTAMP`; sunucu kendisi günceller. Elle yazma
+  yetkisi zaman damgasını tahrif etmeye izin verirdi (ilk öneri `status, updated_at` idi, daraltıldı).
+- **Kalan risk:** panel (PHP) ele geçirilirse saldırgan her talebin durumunu herhangi bir enum değerine
+  çekebilir (geçiş tablosu PHP'de, DB'de değil), örn. açık talepleri toplu `closed` yapıp gözden kaçırabilir.
+  Sınırlayan: veri kaybı yok (mesajlar ve metinler duruyor, durum geri alınabilir); her meşru değişiklik
+  `TICKET_STATUS_CHANGED` olarak kaydedilir ve `audit_logs` www-data için sadece `INSERT` → iz silinemez;
+  denetim kaydı olmayan durum değişikliği kendisi bir alarm işaretidir. Daha sıkı seçenek (trigger ile
+  geçişleri DB'de zorlamak / durum geçmişi tablosu) bu lab için ertelendi.
+
+### Girdi doğrulama
+- Filtre ve `status`/`action`: beyaz liste; **dizi ya da liste dışı değer 422** (3B dersi: geçersiz tip
+  sessizce "filtre yok"a ya da varsayılana düşmez). Boş filtre = filtre yok.
+- Cevap 1–4000 karakter (portal kuralı, kırpılmaz → 422); kapalı talebe cevap 409.
+- Durum geçişleri sabit tablo: `open→in_progress|resolved`, `in_progress→resolved`,
+  `resolved→in_progress` (yeniden açma) `|closed`; `closed` son durum. Diğer her geçiş (aynı duruma dahil) **409**.
+- `UPDATE ... WHERE id = ? AND status = <okunan>`: iki personel aynı anda değiştirirse ikincisi 409 alır
+  (kayıp güncelleme yok).
+- Her yazma tek transaction: veri + denetim kaydı (`TICKET_STAFF_REPLY`, `TICKET_STATUS_CHANGED`) birlikte.
+- Doğrulama: `tests/portal/security_test.sh` bölüm 0 + 11 (toplam 136 kontrol). Hesaplardan birinin girişi
+  başarısızsa test başta durur (zincirleme FAIL yerine).
 
 ## Süreç izolasyonu (Aşama 2A)
 ### PHP-FPM: SecureCore'a özel havuz
