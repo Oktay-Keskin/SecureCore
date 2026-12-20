@@ -25,8 +25,12 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   ajan/X11 kapalı, `ClientAlive 300×3`, `LogLevel VERBOSE`. Port/ListenAddress/kripto varsayılan.
   `sshd -t` → reload → yeni pencereden normal + `-L` tünel testi başarılı. `::ffff:10.0.2.2` loglarda
   Cockpit'ten geliyor; fail2ban bunu 10.0.2.2'ye çeviriyor (test edildi) → ignoreip'e ek gerekmedi.
-- **Sıradaki: 2D Cockpit'i tünele taşıma** (Cockpit/UFW/NAT değişiklikleri uygulamadan önce kullanıcı onayı alınır).
-  Not: `AllowTcpForwarding local` → Cockpit tüneli `-L` ile kurulmalı.
+- **2D tamamlandı** (2026-12-20, uygulandı + push): `cockpit.socket.d/securecore.conf` → sadece
+  `127.0.0.1:9090` (boş `ListenStream=` paket adresini siler; soket restart'ı elle). UFW `9090/tcp` silindi
+  (kalan sadece 22/tcp v4+v6); VirtualBox NAT'tan `9090→9090` ve `8080→80` silindi (tek kural 2222→22).
+  Test: önce 9091 tüneli, drop-in sonrası tünel girişi OK + NAT yolu RESET, sonra kalıcı `-L 9090`.
+  Önceki siyah Cockpit sayfası tarayıcı kaynaklıydı (eski sekme, `ERR_CERT_AUTHORITY_INVALID`).
+- **Sıradaki: Aşama 2 kapanış özeti / Aşama 3** (plan dosyasına bakılır; başlamadan kullanıcı onayı).
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -55,11 +59,13 @@ havuzlar arası sırayla test edilir (`cgi-fcgi`, scratch FPM master).
 ## Erişim topolojisi — DIŞARIDA KALMA RİSKİ
 ```
 Windows host ──VirtualBox NAT──► VM enp0s3 10.0.2.15
-  host:2222 → 22    SSH (TEK yönetim kanalı)
-  host:9090 → 9090  Cockpit (tünele taşınması planlı)
-Panel: ssh -p 2222 -L 8443:127.0.0.1:443 ... → https://127.0.0.1:8443
+  host 127.0.0.1:2222 → 22    SSH (TEK yönetim kanalı, NAT'taki TEK kural)
+ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
+  Panel   → https://127.0.0.1:8443   (nginx 127.0.0.1:443)
+  Cockpit → https://127.0.0.1:9090   (cockpit.socket 127.0.0.1:9090)
 ```
-- SSH bağlantıları sunucuya **10.0.2.2**'den, panel istekleri **127.0.0.1**'den gelir.
+- SSH bağlantıları sunucuya **10.0.2.2**'den, panel ve Cockpit istekleri **127.0.0.1**'den gelir.
+- UFW'de sadece 22/tcp açık; dışarıya dinleyen tek port 22.
 - 22/tcp (sshd + UFW) hiçbir koşulda daraltılmaz; `ListenAddress` değiştirilmez.
 - fail2ban `ignoreip` içinde `127.0.0.1/8 ::1 10.0.2.2` olmak zorunda.
 - IP tabanlı web login engelleme anlamsız (hep 127.0.0.1) → kullanıcı adı bazlı kademeli gecikme.

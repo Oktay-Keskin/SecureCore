@@ -16,7 +16,8 @@ const REQUEST_TIMEOUT_MS = 8000;
 const EXPIRED_REDIRECT_MS = 1500;
 const LOGIN_EXPIRED_URL = "/login.php?expired=1";
 const EXPIRED_MESSAGE = "Oturumunuz sona erdi, lütfen tekrar giriş yapın";
-// Cockpit, host'taki VirtualBox NAT yönlendirmesiyle (host 127.0.0.1:9090 → VM 9090) açılır.
+// Cockpit sadece VM'de 127.0.0.1:9090'da dinler (Aşama 2D); host'ta SSH tüneliyle açılır:
+// ssh -p 2222 -L 9090:127.0.0.1:9090 ... → https://127.0.0.1:9090 (NAT'ta 9090 yönlendirmesi yok).
 const COCKPIT_URL = "https://127.0.0.1:9090/";
 const CHART_POINTS = 30;
 const VIEWS = ["dashboard", "users", "departments", "security", "logs"];
@@ -423,7 +424,7 @@ function renderTopology(d) {
 const TOPOLOGY_INFO = {
     client: () => "Admin workstation — panel via ssh -p 2222 -L 8443:127.0.0.1:443 → https://127.0.0.1:8443. "
         + "Every panel request therefore reaches nginx from 127.0.0.1.",
-    nat: d => "VirtualBox NAT — host 2222 → guest 22 (SSH, the only management channel), host 9090 → guest 9090 (Cockpit). "
+    nat: d => "VirtualBox NAT — host 2222 → guest 22 (SSH) is the only port forward; panel and Cockpit go through SSH tunnels. "
         + `Gateway ${str(obj(d.network).gateway)}; SSH connections arrive from 10.0.2.2.`,
     ufw: d => "UFW — default deny incoming. External listeners: "
         + `${list(obj(d.security).external_ports).join(", ") || "none"}. Port 80 is closed; nginx listens on 127.0.0.1:443 only.`,
@@ -432,7 +433,7 @@ const TOPOLOGY_INFO = {
     php: () => "PHP-FPM — runs as www-data; panel code lives outside the web root (/etc/securecore). No root privileges, no sudo.",
     mariadb: () => "MariaDB — www-data authenticates via unix_socket (no password); least-privilege grants, audit log is append-only.",
     ssh: () => "OpenSSH — key-only authentication, root login disabled. Deploy scripts never restart it (reload only).",
-    cockpit: () => `Cockpit — management console on port 9090 (via NAT forward): ${COCKPIT_URL}`
+    cockpit: () => `Cockpit — management console on 127.0.0.1:9090 only, reached via ssh -p 2222 -L 9090:127.0.0.1:9090 → ${COCKPIT_URL}`
 };
 
 function showTopologyInfo(node) {

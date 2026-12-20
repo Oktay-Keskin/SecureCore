@@ -277,3 +277,41 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - *Şifreleme algoritmalarını neden elle seçmediniz?* — OpenSSH 10.2 varsayılanları modern (kuantuma
   dayanıklı `mlkem768x25519-sha256` öncelikli, CBC yok). Elle yazılan liste zamanla eskir ve istemci
   uyumsuzluğu riski taşır. Paket güncellemeleriyle gelen varsayılanları takip etmek daha güvenli.
+
+## Aşama 2D — Cockpit'i SSH tüneline taşıma
+
+**Ne yaptık**
+- `/etc/systemd/system/cockpit.socket.d/securecore.conf`: `ListenStream=` (paketin `[::]:9090` adresini
+  siler) + `ListenStream=127.0.0.1:9090`. Paket birimine değil drop-in'e yazıldı (güncellemede ezilmez).
+- UFW'den `9090/tcp` (v4+v6), VirtualBox NAT'tan `9090→9090` ve kullanılmayan `8080→80` silindi.
+  Dışarıdan erişilebilen tek port artık 22; NAT'ta tek kural 2222→22.
+- Erişim: `ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090` → tek SSH oturumu panel + Cockpit.
+- Panel metinleri (Open Cockpit, topoloji açıklamaları) tünel kullanımına göre güncellendi.
+
+**Neden**
+- Cockpit root'a kadar yönetim yapabilen, **şifreyle** girilen bir konsol. SSH'ı 2C'de anahtar-tek
+  yapmıştık; yanında şifreyle girilebilen ikinci bir kapı açık kaldıkça bu kazanım yarım kalıyordu.
+  Artık Cockpit'e ulaşmak için önce SSH anahtarıyla kimlik doğrulama gerekiyor (panelle aynı model).
+- Ağ kuralları en sona bırakıldı: önce tünel test edildi, sonra dinleme adresi daraltıldı, tekrar test
+  edildi, en son UFW/NAT kuralları silindi. Her adımda geri alma komutu hazırdı.
+
+**Sorun → çözüm**
+- Başlangıçta 9090'daki Cockpit sayfası tamamen siyahtı. Sunucuyu kontrol ettim: login sayfası ve statik
+  dosyalar 200, CSP doğru. Cockpit'in HTML'inde her blok `hidden` gelir ve görünür yapan `login.js`'tir;
+  JS takılırsa hata mesajı bile görünmez. Tarayıcı konsolu: eski sekmenin sertifika durumu yüzünden
+  `ERR_CERT_AUTHORITY_INVALID`. Sunucuda değişiklik gerekmedi; temiz pencerede açıldı.
+- Tünel testi için host'ta **9091** kullanıldı: NAT 9090'ı tutarken `-L 9090` ya bağlanamaz ya da Windows'ta
+  portu paylaşır ve trafiğin hangi yoldan gittiği belirsiz kalırdı. NAT kuralı silinince kalıcı port 9090 oldu.
+- `ListenStream=127.0.0.1:9090` tek başına yazılsaydı systemd bunu **ekler**, `[::]:9090` de kalırdı. Boş
+  `ListenStream=` listeyi sıfırlar; `ss -ltn` ile sadece `127.0.0.1:9090` doğrulandı.
+
+**Olası sorular**
+- *Cockpit'i neden internete/LAN'a açık bırakmadınız, zaten şifreli değil mi?* — TLS trafiği korur, kimlik
+  doğrulamayı değil. Açık Cockpit şifreyle kaba kuvvete açık ikinci bir giriş kapısıdır. Tünelle önce SSH
+  anahtarı gerekir; saldırı yüzeyi tek porta (22) iner.
+- *Dinleme adresini daralttıysanız UFW kuralını neden ayrıca sildiniz?* — Derinlemesine savunma: biri
+  ileride drop-in'i silerse veya paket ayarı değişirse UFW yine engeller. Kullanılmayan izin kuralı da
+  yanlış bir "açık olmalı" izlenimi verir.
+- *Bu değişikliği kendinizi kilitlemeden nasıl yaptınız?* — Önce tüneli mevcut haliyle test ettim, sonra
+  sadece Cockpit'in adresini değiştirdim (SSH'a dokunmadan), tünelle tekrar test ettim; geri alma komutu
+  hazırdı. Ağ/NAT kurallarını en son, çalışan alternatif doğrulandıktan sonra sildim.

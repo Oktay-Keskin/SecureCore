@@ -9,6 +9,8 @@ ettiğimizi açıklar. (Aşama 4'te tehdit modeli ve mimari şemayla genişletil
   ona ulaşmak için önce anahtar tabanlı SSH kimlik doğrulamasından geçmek gerekir.
 - **Port 80 hiç dinlenmez.** HTTP'nin bu kurulumda bir işlevi yoktu (403 dönüyordu) ve Ubuntu'nun
   varsayılan sitesi `0.0.0.0:80`'de açıktı. Dinlenmeyen port, en küçük saldırı yüzeyidir.
+- **Cockpit de sadece `127.0.0.1:9090`'da dinler** (Aşama 2D) ve aynı SSH oturumunda ikinci bir
+  `-L 9090:127.0.0.1:9090` ile açılır. Dışarıdan erişilebilen tek port 22/tcp (bkz. "Cockpit").
 
 ## Kimlik doğrulama
 ### Kademeli gecikme (tam kilit yerine)
@@ -195,7 +197,8 @@ paket güncellemesi dokunmaz). Tek etkin jail: `sshd`.
 
 ### Bulgu: `::ffff:10.0.2.2` loglarda görünüyor. ignoreip'e eklenmeli mi?
 - Bu satırlar sshd'den değil, **Cockpit**'ten (`cockpit-session ... rhost=::ffff:10.0.2.2`) geliyor.
-  Cockpit `[::]:9090`'da dinlediği için IPv4 bağlantısı IPv4-mapped IPv6 adresi olarak görünüyor.
+  Cockpit o sırada `[::]:9090`'da dinlediği için IPv4 bağlantısı IPv4-mapped IPv6 adresi olarak
+  görünüyordu. (2D'den sonra Cockpit sadece tünelden, `::ffff:127.0.0.1` olarak bağlantı alır.)
 - fail2ban 1.1.0 `IPAddr`, `::ffff:0:0/96` aralığındaki adresi IPv4'e çeviriyor (`ipdns.py`).
   Bunu fail2ban'ın kendi `Filter.inIgnoreIPList()` fonksiyonuyla test ettik:
   `::ffff:10.0.2.2` → `10.0.2.2`, ignored=True. `::ffff:10.0.2.3` ise ignored=False, yani eşleşme
@@ -231,6 +234,32 @@ ana dosyadaki `X11Forwarding yes` satırı bizim `no` değerimizle geçersiz kal
 sonra `systemctl reload ssh` çalıştırır. Reload mevcut oturumları düşürmez. Eski oturum açıkken
 yeni pencereden hem normal hem `-L` tünelli bağlantı test edildi. Geri alma için önceki dosyanın
 yedeği hazır tutuldu.
+
+## Cockpit (Aşama 2D)
+Cockpit sunucuda root yetkisine kadar yönetim yapabilen bir konsol (terminal, servisler, paketler).
+Önceden `[::]:9090`'da dinliyor, UFW'de 9090/tcp açıktı ve VirtualBox NAT `host:9090 → 9090`
+yönlendiriyordu: SSH'tan **ayrı, ikinci bir şifreli giriş kapısı**. SSH'ı anahtar-tek yapmanın
+(2C) anlamı, aynı sunucuya şifreyle girilebilen başka bir kapı açık durdukça zayıflıyordu.
+
+| Karar | Neden |
+|---|---|
+| `cockpit.socket.d/securecore.conf`: `ListenStream=` + `ListenStream=127.0.0.1:9090` | Boş satır paketin `[::]:9090` adresini siler (yoksa yeni adres eklenir, eskisi kalır). Cockpit'e ulaşmak için önce SSH anahtarıyla giriş gerekir; panel ile aynı model |
+| Paket birimi değil drop-in | Paket güncellemesi `/usr/lib/...cockpit.socket`'i ezer, `/etc/.../cockpit.socket.d/` kalır |
+| UFW `9090/tcp` silindi | Dinlenmeyen porta izin kuralı gereksiz; ileride biri Cockpit'i yanlışlıkla tüm arayüzlere bağlarsa UFW ikinci katman olarak engeller. Tünel trafiği lo üzerinden gider, UFW'den etkilenmez |
+| NAT `9090→9090` ve kullanılmayan `8080→80` silindi | Host'ta açık bekleyen yönlendirme kalmadı; tek kural `127.0.0.1:2222 → 22` |
+| Soket restart'ı `install.sh` yapmaz | Restart açık Cockpit oturumlarını düşürür ve ağ maruziyetini değiştirir; ne zaman yapılacağına admin karar verir (`install.sh` sadece `daemon-reload`) |
+| Cockpit'in "sınırlı erişim" kipi korunur | Yönetici yetkisi gerektiğinde arayüzden bilinçli olarak yükseltilir; varsayılan en az yetki |
+
+**Uygulama sırası (kilitlenmeden geçiş):** (1) Değişiklikten önce tünel test edildi. Test için host'ta
+9091 kullanıldı; NAT 9090'ı tutarken `-L 9090` ya bağlanamaz ya da Windows'ta portu paylaşır ve testin
+hangi yoldan geçtiği belirsiz kalır. (2) Drop-in → `ss` ile sadece `127.0.0.1:9090` doğrulandı. (3) Tünelle
+tekrar giriş başarılı, NAT yolu `ERR_CONNECTION_RESET` (beklenen). Geri alma komutu hazırdı. (4) Ancak
+sonra UFW ve NAT kuralları silindi; kalıcı tünel `-L 9090:127.0.0.1:9090`.
+
+**Teşhis notu:** Değişiklikten önce 9090'daki sayfa tamamen siyahtı. Sunucu tarafı sağlamdı (login
+sayfası ve statik dosyalar 200). Cockpit'in login HTML'inde her blok `hidden` gelir ve görünür yapan
+`login.js`'tir; tarayıcı eski sekmenin sertifika durumu yüzünden `shell.js`/`po.js`/`/cockpit/login`
+isteklerini `ERR_CERT_AUTHORITY_INVALID` ile engellemişti. Temiz pencerede sorun yoktu.
 
 ## Dağıtım (deploy)
 - Sistem dosyaları sadece repodan, `deploy/install.sh` ile kurulur; her dosyanın sahibi/izni
