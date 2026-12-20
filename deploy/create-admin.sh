@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 #
-# SecureCore: panel admin'i oluşturur ya da bir kullanıcının şifresini sıfırlar.
+# SecureCore: panel kullanıcısı oluşturur ya da bir kullanıcının şifresini sıfırlar.
 #
-#   sudo deploy/create-admin.sh <kullanıcı_adı>           # yeni admin
+#   sudo deploy/create-admin.sh [--role admin|operator|viewer] <kullanıcı_adı>  # yeni (varsayılan admin)
 #   sudo deploy/create-admin.sh --reset <kullanıcı_adı>   # mevcut kullanıcının şifresini sıfırla
+#
+# Roller (3C-1): admin = tüm panel; operator = sadece Destek Talepleri (görür + cevap/durum);
+# viewer = sadece Destek Talepleri (salt okunur). Çalışanlar için: deploy/create-employee.sh
 #
 # Şifre terminalden gizli ve iki kez okunur (komut satırına yazılmaz → ps/geçmişte
 # görünmez), PHP'nin password_hash(PASSWORD_DEFAULT) fonksiyonuyla hash'lenir
@@ -21,7 +24,12 @@ MIN_LEN=12
 DB=securecore_db
 
 MODE=create
-if [[ ${1:-} == --reset ]]; then MODE=reset; shift; fi
+ROLE=admin
+if [[ ${1:-} == --reset ]]; then MODE=reset; shift
+elif [[ ${1:-} == --role ]]; then
+    [[ ${2:-} =~ ^(admin|operator|viewer)$ ]] || { usage >&2; exit 2; }
+    ROLE=$2; shift 2
+fi
 [[ $# -eq 1 && ${1:-} != -* ]] || { usage >&2; exit 2; }
 [[ $EUID -eq 0 ]] || die "root gerekir: sudo $0 $([[ $MODE == reset ]] && echo '--reset ')$1"
 
@@ -54,11 +62,11 @@ unset pw1 pw2
 if [[ $MODE == create ]]; then
     mariadb "$DB" <<SQL
 INSERT INTO users (username, password_hash, role_id, is_active)
-SELECT '$username', '$hash', id, 1 FROM roles WHERE role_name = 'admin';
+SELECT '$username', '$hash', id, 1 FROM roles WHERE role_name = '$ROLE';
 INSERT INTO audit_logs (action, details, username_attempted)
-VALUES ('USER_CREATED', 'Admin created via CLI (deploy/create-admin.sh)', '$username');
+VALUES ('USER_CREATED', 'Panel user ($ROLE) created via CLI (deploy/create-admin.sh)', '$username');
 SQL
-    printf "Admin '%s' oluşturuldu.\n" "$username"
+    printf "'%s' (%s) oluşturuldu.\n" "$username" "$ROLE"
 else
     # Tek transaction: şifre, gecikme kaydı ve denetim kaydı birlikte ya hep ya hiç.
     mariadb "$DB" <<SQL
