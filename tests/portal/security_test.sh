@@ -68,7 +68,10 @@ JA=$WORK/a; JB=$WORK/b
 expect "$A girişi → 303" "$(portal_login "$JA" "$A" "$PW_A")" 303
 expect "$B girişi → 303" "$(portal_login "$JB" "$B" "$PW_B")" 303
 [[ $(cookie "$JA" SECUREPORTALSESSID) != "" ]] && ok "çerez adı SECUREPORTALSESSID" || bad "portal çerezi" "yok"
-grep -q $'\t/portal/\t' "$JA" && ok "çerez path=/portal/" || bad "çerez path" "$(grep SECUREPORTAL "$JA")"
+# Path'i sunucunun gönderdiği Set-Cookie'den oku: curl, jar'a yazarken sondaki '/'yi siler
+# (jar'da "/portal" görünür). /portal/ doğru değerdir; RFC 6265'e göre ikisi de /portalX'e gitmez.
+grep -qi '^set-cookie: SECUREPORTALSESSID=.*path=/portal/;' "$WORK/head" \
+    && ok "Set-Cookie path=/portal/" || bad "çerez path" "$(grep -i '^set-cookie' "$WORK/head")"
 unset PW_A PW_B
 
 echo "== 4. Ticket oluşturma + XSS kaçışı"

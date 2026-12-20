@@ -18,13 +18,17 @@ try {
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         sc_portal_check_csrf();
-        foreach ($form as $k => $_) {
-            if (is_string($_POST[$k] ?? null)) {
-                $form[$k] = $_POST[$k];
+        // Doğrulamaya HAM girdi gider: dizi/eksik/enum dışı değer → 422 (varsayılana sessizce düşmez).
+        // $form sadece hata sonrası formu yeniden doldurmak içindir (orada da sadece string'ler).
+        $raw = [];
+        foreach (array_keys($form) as $k) {
+            $raw[$k] = $_POST[$k] ?? null;
+            if (is_string($raw[$k])) {
+                $form[$k] = $raw[$k];
             }
         }
         try {
-            $id = sc_ticket_create($pdo, $userId, $form);
+            $id = sc_ticket_create($pdo, $userId, $raw);
             header('Location: /portal/ticket.php?id=' . $id . '&created=1', true, 303);
             exit;
         } catch (ScTicketError $e) {

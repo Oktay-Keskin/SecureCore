@@ -109,9 +109,12 @@ function sc_logout(string $realm, string $loginPath): never {
     $csrf  = $_SESSION['csrf'] ?? '';
 
     if ($csrf === '' || !hash_equals($csrf, $token)) {
-        // Geçersiz token: oturuma dokunma (saldırgan kullanıcıyı çıkaramasın), login'e gönder.
+        // Geçersiz token: oturuma dokunma (saldırgan kullanıcıyı çıkaramasın), 400 döndür.
+        // Yönlendirme YOK: Location başlığı PHP'de durum kodunu 3xx'e çevirir ve 400 kaybolurdu
+        // (önceki sürümde böyleydi: 303 dönüyordu). Meşru kullanıcının formunda token hep vardır.
         http_response_code(400);
-        header('Location: ' . $loginPath, true, 303);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo 'Invalid or missing CSRF token.';
         exit;
     }
 
