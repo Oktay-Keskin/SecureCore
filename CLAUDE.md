@@ -15,12 +15,14 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
 - Aşama 2 alt bölümleri: **2A** collector sandbox + DB yedeği + PHP-FPM havuzu (repoda, kurulum/test
   bekliyor) → **2B** fail2ban → **2C** SSH sertleştirme → **2D** Cockpit'i tünele taşıma.
   2B/2C/2D'de ignoreip, SSH ve Cockpit/UFW değişiklikleri uygulamadan önce kullanıcı onayı alınır.
-- Sıradaki: 2A'nın kurulumu ve testi (kullanıcı `sudo deploy/install.sh` çalıştırır), sonra 2B.
+- 2A kuruldu; collector/yedek/geri yükleme testleri geçti. Panel çökmesi (havuz bazlı `disable_functions`
+  + paylaşımlı opcache) düzeltildi, düzeltmenin kurulumu bekleniyor. Sıradaki: 2B.
 
 ## Ortam
 - Ubuntu Server VM (VirtualBox), 2 vCPU, 5.3 GB RAM, GPU yok. Hostname: `secorecore-srv01`.
 - nginx (HTTPS, sadece `127.0.0.1:443`; port 80 dinlenmez, default site kapalı) → PHP 8.5-FPM, SecureCore'a özel havuz (`/run/php/php8.5-fpm-securecore.sock`, `www-data`;
-  `open_basedir`, `exec` kapalı, `allow_url_fopen=Off`)
+  `open_basedir`, `allow_url_fopen=Off`; `exec` ailesi FPM genelinde `conf.d/99-securecore.ini` ile kapalı —
+  havuz bazlı `disable_functions` KULLANILMAZ: paylaşımlı opcache yanlış fonksiyon çağırır, bkz. SECURITY.md)
   → MariaDB `securecore_db` (`www-data`, unix_socket kimlik doğrulama, şifresiz).
 - Python güvenlik toplayıcısı (`securecore-security.timer`, 30 sn) → `/var/lib/securecore/security.json`
   (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz. Servis durumları da buradan

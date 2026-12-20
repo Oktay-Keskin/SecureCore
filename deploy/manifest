@@ -82,6 +82,8 @@ f /etc/systemd/system/securecore-backup.timer            root  root     0644 sys
 
 # --- PHP-FPM: SecureCore'a özel, kısıtlı havuz (open_basedir, exec yok). php.ini'ye dokunulmaz.
 f /etc/php/8.5/fpm/pool.d/securecore.conf                root  root     0644 php-fpm
+# disable_functions FPM genelinde: havuz bazlı olunca paylaşımlı opcache yanlış fonksiyon çağırıyordu
+f /etc/php/8.5/fpm/conf.d/99-securecore.ini              root  root     0644 php-fpm
 
 # --- nginx
 f /etc/nginx/conf.d/securecore-rate-limit.conf           root  root     0644 nginx

@@ -115,6 +115,13 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
 - `disable_functions` (`exec`, `system`, `proc_open`, `popen`, …): **PHP hiç komut çalıştırmaz.** Bunun
   için `systemctl show` çağrısı toplayıcıya taşındı. Bedeli: servis durumları ≤30 sn eski olabilir;
   toplayıcı verisi bayatsa durum "unknown" gösterilir (eski veriyle "aktif" denmez).
+- **`disable_functions` havuzda değil, FPM genelinde (`conf.d/99-securecore.ini`).** İlk sürümde havuz
+  ayarıydı ve panel çöktü: OPcache'in paylaşımlı belleği bir FPM master'ındaki **tüm havuzlar için
+  ortaktır**, havuz bazlı `disable_functions` ise sadece o havuzun fonksiyon tablosunu değiştirir. Bir
+  dosya www havuzunda derlenip (kurulum sırasında nginx birkaç ms eski sokete istek gönderdi)
+  securecore havuzunda çalışınca derlenmiş kod yanlış dahili fonksiyonu çağırdı
+  (`session_status()` → `sodium_crypto_aead_aes256gcm_encrypt()`). Master düzeyinde uygulanınca her
+  havuzun tablosu aynıdır. Ders: güvenlik ayarının **nerede** uygulandığı, ne olduğu kadar önemli.
 - `allow_url_fopen=Off` (SSRF/veri sızdırma), `ffi.enable=false`, `file_uploads=Off`, küçük
   `post_max_size`/`memory_limit`/`max_execution_time` (kaynak tüketimine karşı).
 - Panel bu ayarların gerçekten etkin olduğunu kendisi raporlar (`php_hardening` uyarısı): nginx
