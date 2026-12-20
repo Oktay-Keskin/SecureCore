@@ -15,8 +15,13 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
 - **2A tamamlandı** (2026-12-20, uygulandı + push): collector sandbox (`systemd-analyze security` 9.6 → 2.3),
   günlük DB yedeği (geri yükleme testi başarılı), SecureCore'a özel PHP-FPM havuzu, servis durumları
   collector'dan (`exec` kapalı). Panel: 302/200/401, 9/9 servis.
-- **Sıradaki: 2B fail2ban** → 2C SSH sertleştirme → 2D Cockpit'i tünele taşıma.
-  2B/2C/2D'de ignoreip, SSH ve Cockpit/UFW değişiklikleri uygulamadan önce kullanıcı onayı alınır.
+- **2B tamamlandı** (2026-12-20, uygulandı + push): fail2ban 1.1.0, tek jail `sshd` (`jail.d/securecore.local`,
+  `ignoreip = 127.0.0.1/8 ::1 10.0.2.2`, nftables, aggressive, 3 hata/10 dk, 10m → artan, en fazla 1g).
+  Ubuntu varsayılanı `_COMM=sshd-session`'ı kaçırıyordu → journalmatch'e eklendi. Web login jail'i
+  bilinçli olarak YOK (hep 127.0.0.1, bkz. SECURITY.md). Test: 192.0.2.10 ban/unban, host'tan hatalı
+  SSH → "Ignore 10.0.2.2 by ip", UFW etkilenmedi. Panel: 10 servis (fail2ban eklendi).
+- **Sıradaki: 2C SSH sertleştirme** → 2D Cockpit'i tünele taşıma.
+  2C/2D'de SSH ve Cockpit/UFW değişiklikleri uygulamadan önce kullanıcı onayı alınır.
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -35,6 +40,8 @@ havuzlar arası sırayla test edilir (`cgi-fcgi`, scratch FPM master).
 - Python güvenlik toplayıcısı (`securecore-security.timer`, 30 sn) → `/var/lib/securecore/security.json`
   (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz. Servis durumları da buradan
   gelir (izlenen birimler: `/etc/securecore/monitored-units.conf`, toplayıcı ve PHP için ortak liste).
+- fail2ban: `/etc/fail2ban/jail.d/securecore.local` (repoda, `install.sh` aksiyonu `fail2ban`:
+  `fail2ban-client --test` → reload). Ayar dosyası paketten ÖNCE kurulur (paket hemen başlar).
 - Günlük DB yedeği: `securecore-backup.timer` (03:30, `Persistent`) → `/var/backups/securecore/db/daily-*.sql.gz`
   (root 0700, 14 gün saklama).
 - Departmanlar: Linux grupları `it hr finance management`, simülasyon kullanıcıları

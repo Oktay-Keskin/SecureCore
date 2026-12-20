@@ -154,9 +154,49 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
 - Sınırlama: yedek aynı diskte durur (disk arızasına karşı koruma değil). Gerçek ortamda
   başka bir makineye/şifreli depolamaya kopyalanmalıdır.
 
+## fail2ban (Aşama 2B)
+Ayar: `/etc/fail2ban/jail.d/securecore.local` (`.local` → paket varsayılanlarının üzerine yazılır,
+paket güncellemesi dokunmaz). Tek etkin jail: `sshd`.
+
+### ignoreip: `127.0.0.1/8 ::1 10.0.2.2` (+ `ignoreself`)
+- VirtualBox NAT yüzünden **her SSH bağlantısı sunucuya 10.0.2.2'den (NAT ağ geçidi) gelir.**
+  10.0.2.2 banlanırsa host'tan sunucuya tek yönetim kanalı kapanır → kesinlikle muaf.
+- Kurulum sırası bilinçli: ayar dosyası `install.sh` ile **paketten önce** yerleştirilir. Ubuntu
+  paketi kurulur kurulmaz fail2ban'ı başlatır ve varsayılan ignoreip'te 10.0.2.2 yoktur.
+- **Dürüst sınırlama:** saldırgan da NAT arkasından 10.0.2.2 görünür. Bu lab'da sshd jail'i
+  denemeleri *algılar ve kaydeder* ama banlayamaz. Bridge ağda / gerçek IP'li sunucuda aynı ayar
+  gerçek ban uygular. Asıl SSH koruması zaten şifresiz (sadece anahtar) girişin kendisidir.
+
+### Bulgu: Ubuntu'nun varsayılan sshd jail'i bu sunucuda hiçbir şey yakalamıyordu
+- `defaults-debian.conf` sadece `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd` dinler.
+  OpenSSH 9.8+ (burada 10.2) kimlik doğrulama mesajlarını **`sshd-session`** sürecinden yazar →
+  varsayılan jail "çalışıyor" görünür ama hiç başarısız giriş görmez (sessizce etkisiz koruma).
+- Düzeltme: `journalmatch`'e `_COMM=sshd-session` eklendi (filtre `_daemon = sshd(?:-session)?`
+  ile her ikisini zaten tanıyor). Kurulumdan sonra journal'daki gerçek satırlarla test edildi.
+
+### Diğer seçimler
+- `mode = aggressive`: şifre girişi kapalı olduğu için botlar "Failed password" üretmez, `[preauth]`
+  ile kopar. `fail2ban-regex` testi: 3 örnek satırda `normal` 1, `aggressive` 3 eşleşme. 10.0.2.2
+  muaf olduğu için agresif modun bizi kilitleme riski yok.
+- `maxretry = 3` / `findtime = 10m`: anahtarla giren meşru kullanıcı neredeyse hiç hata üretmez.
+- `bantime = 10m` + `bantime.increment` (en fazla 1 gün): yanlış ban ucuz atlatılır, tekrar eden
+  IP'nin süresi katlanır (ayrı bir `recidive` jail'ine gerek kalmaz).
+- `banaction = nftables`: fail2ban kendi `inet f2b-table` tablosunu kullanır; UFW kurallarına
+  dokunmaz, `ufw status` (ve panelin güvenlik toplayıcısı) ban kayıtlarıyla kirlenmez.
+
+### Web login jail'i neden YOK
+- Panel isteklerinin hepsi SSH tünelinden **127.0.0.1** olarak gelir ve 127.0.0.1 ignoreip'te olmak
+  zorundadır (yoksa tek bir hatalı deneme tüm adminleri banlar). Böyle bir jail **hiçbir zaman ban
+  uygulayamaz**; çalışıyormuş gibi görünen ama etkisiz bir ayar yanlış güven verir.
+- Web login'i zaten şunlar korur: kullanıcı adı bazlı kademeli gecikme (tünelden etkilenmez),
+  nginx `limit_req` ve her denemenin denetim kaydı (bkz. "Kimlik doğrulama").
+- Gerçek ortamda (istemci IP'si korunuyorsa) PHP'nin başarısız girişleri syslog'a yazması ve
+  bunu okuyan bir jail anlamlı olur.
+
 ## Dağıtım (deploy)
 - Sistem dosyaları sadece repodan, `deploy/install.sh` ile kurulur; her dosyanın sahibi/izni
   `deploy/manifest`'te tanımlıdır (izinler de kod incelemesinden geçer).
-- `nginx -t` / `sshd -t` başarısız olursa o çalıştırmadaki tüm değişiklikler geri alınır.
+- `nginx -t` / `sshd -t` / `php-fpm8.5 -t` / `fail2ban-client --test` başarısız olursa o
+  çalıştırmadaki tüm değişiklikler geri alınır.
 - sshd hiçbir zaman otomatik yeniden başlatılmaz: SSH bu sunucuya tek erişim yoludur.
 - Gizli bilgiler (TLS anahtarı, şifreler, kullanıcı hash'leri) repoya girmez.

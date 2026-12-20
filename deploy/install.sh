@@ -11,7 +11,7 @@
 #   - İdempotent: içerik ve izin aynıysa dosyaya dokunulmaz.
 #   - Atomik: dosya önce aynı dizinde geçici isimle yazılır, sonra mv ile değiştirilir.
 #   - Yedekli: değişen her dosyanın eski hali /var/backups/securecore/deploy-<zaman>/ altına alınır.
-#   - Doğrulamalı: nginx -t / sshd -t / php-fpm -t başarısızsa bu çalıştırmadaki tüm
+#   - Doğrulamalı: nginx -t / sshd -t / php-fpm -t / fail2ban-client --test başarısızsa bu çalıştırmadaki tüm
 #     değişiklikler geri alınır ve hiçbir servis reload edilmez.
 #   - sshd ASLA reload/restart edilmez; UFW'ye dokunulmaz.
 
@@ -189,7 +189,7 @@ while read -r type path owner group mode action target extra || [[ -n ${type:-} 
         *)  die "manifest:$lineno bilinmeyen tür: $type" ;;
     esac
     case $action in
-        none|nginx|systemd|sshd|php-fpm) ;;
+        none|nginx|systemd|sshd|php-fpm|fail2ban) ;;
         runtime) [[ $type == d ]] || die "manifest:$lineno runtime sadece d için" ;;
         *) die "manifest:$lineno bilinmeyen action: $action" ;;
     esac
@@ -386,6 +386,10 @@ if [[ $LIVE -eq 1 && $N_CHANGED -gt 0 ]]; then
     if [[ -n ${ACTIONS[sshd]:-} ]];    then validate_or_rollback "sshd"    /usr/sbin/sshd -t; fi
     if [[ -n ${ACTIONS[nginx]:-} ]];   then validate_or_rollback "nginx"   nginx -t -q; fi
     if [[ -n ${ACTIONS[php-fpm]:-} ]]; then validate_or_rollback "php-fpm" php-fpm8.5 -t; fi
+    # fail2ban henüz kurulu değilse (ayar paketten önce kuruluyor) doğrulanacak bir şey yok
+    if [[ -n ${ACTIONS[fail2ban]:-} ]] && command -v fail2ban-client >/dev/null; then
+        validate_or_rollback "fail2ban" fail2ban-client --test
+    fi
 
     log "== Servisler"
     svc() {                                       # $1 açıklama, $2.. komut (hata = uyarı)
@@ -423,6 +427,13 @@ if [[ $LIVE -eq 1 && $N_CHANGED -gt 0 ]]; then
         done
     fi
     if [[ -n ${ACTIONS[nginx]:-} ]];   then svc "nginx: reload"      systemctl reload nginx; fi
+    if [[ -n ${ACTIONS[fail2ban]:-} ]]; then
+        if systemctl is-active --quiet fail2ban; then
+            svc "fail2ban: reload" systemctl reload fail2ban
+        else
+            log "fail2ban çalışmıyor/kurulu değil: ayar yerinde, servis ilk açılışta okuyacak"
+        fi
+    fi
     if [[ -n ${ACTIONS[sshd]:-} ]]; then
         warn "SSH yapılandırması değişti ve 'sshd -t' ile doğrulandı, ama sshd reload EDİLMEDİ."
         warn "Etkinleştirmek için: mevcut oturumu AÇIK tutarak 'sudo systemctl reload ssh',"

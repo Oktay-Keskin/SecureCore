@@ -18,9 +18,10 @@
 #             systemd  daemon-reload (+ değişen timer/path restart; ilk kez kurulan enable --now)
 #             sshd     sshd -t; ASLA reload/restart edilmez, sadece uyarı
 #             php-fpm  php-fpm8.5 -t, başarılıysa reload
+#             fail2ban fail2ban-client --test, başarılıysa reload (kurulu değilse atlanır)
 #             runtime  (sadece d) çalışma zamanı verisi; içerik taranmaz
 #
-# Doğrulama (nginx -t / sshd -t) başarısız olursa o çalıştırmadaki TÜM
+# Doğrulama (nginx -t / sshd -t / php-fpm -t / fail2ban-client --test) başarısız olursa o çalıştırmadaki TÜM
 # değişiklikler yedekten geri alınır.
 
 # type path                                              owner group    mode action  [target]
@@ -95,3 +96,9 @@ x /etc/nginx/sites-enabled/default                       -     -        -    ngi
 
 # --- SSH sertleştirme (sshd ASLA otomatik yeniden başlatılmaz)
 f /etc/ssh/sshd_config.d/00-securecore.conf              root  root     0644 sshd
+
+# --- fail2ban (Aşama 2B). Dizinler paketten ÖNCE oluşturulabilsin diye listede: ayar dosyası
+# apt install'dan önce yerinde olursa fail2ban ilk açılışında bile 10.0.2.2'yi banlayamaz.
+d /etc/fail2ban                                          root  root     0755 none
+d /etc/fail2ban/jail.d                                   root  root     0755 none
+f /etc/fail2ban/jail.d/securecore.local                  root  root     0644 fail2ban

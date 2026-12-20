@@ -1,0 +1,46 @@
+# SecureCore: fail2ban ayarları (Aşama 2B)
+#
+# Neden .local? fail2ban önce jail.conf, sonra jail.d/*.conf (paketin defaults-debian.conf'u),
+# en son jail.d/*.local okur: bu dosya paket varsayılanlarının ÜZERİNE yazılır, paket
+# güncellemesi de bu dosyaya dokunmaz.
+#
+# !! DIŞARIDA KALMA RİSKİ !!
+# VirtualBox NAT yüzünden TÜM SSH bağlantıları sunucuya 10.0.2.2'den (NAT ağ geçidi) gelir;
+# panel istekleri de SSH tünelinden 127.0.0.1 olarak gelir. 10.0.2.2 banlanırsa host'tan
+# sunucuya tek yönetim kanalı (SSH) kapanır. Bu yüzden ignoreip'ten ÇIKARILMAZ.
+# Sonuç: NAT'lı bu lab'da sshd jail'i "algılama/kayıt" yapar ama gerçek bir saldırganı
+# banlayamaz (saldırgan da 10.0.2.2 görünür). Bridge/gerçek IP'li ağda anlam kazanır.
+# Ayrıntı: SECURITY.md → "fail2ban".
+
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1 10.0.2.2
+# Sunucunun kendi adresleri de (10.0.2.15) hiçbir zaman banlanmaz
+ignoreself = true
+
+# UFW de nftables (iptables-nft) üzerinde çalışır; fail2ban kendi ayrı tablosunu
+# (inet f2b-table) kullanır, UFW kurallarına dokunmaz. Durunca tablo silinir.
+banaction = nftables
+banaction_allports = nftables[type=allports]
+
+# İlk ban kısa (yanlışlıkla banlanma ucuz atlatılsın); tekrar eden IP'de süre katlanır:
+# 10m → 20m → 40m … en fazla 1 gün.
+bantime = 10m
+bantime.increment = true
+bantime.maxtime = 1d
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+backend = systemd
+# Ubuntu'nun defaults-debian.conf'u sadece "_COMM=sshd" dinler. OpenSSH 9.8+ (burada 10.2)
+# kimlik doğrulama mesajlarını "sshd-session" sürecinden yazar → varsayılan ayarla jail
+# başarısız girişleri HİÇ görmez. sshd-session eklenir (filter.d/sshd.conf zaten
+# _daemon = sshd(?:-session)? ile her ikisini de tanır).
+journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session
+# Şifreyle giriş kapalı (sadece anahtar) → botlar "Failed password" üretmez, "[preauth]" ile
+# kopar. "normal" mod bunları saymaz; "aggressive" sayar (fail2ban-regex ile test edildi:
+# 3 örnek satırda normal 1, aggressive 3 eşleşme). 10.0.2.2 muaf olduğu için kilitlenme riski yok.
+mode = aggressive
+# Meşru kullanıcı anahtarla girdiği için neredeyse hiç hata üretmez
+maxretry = 3
