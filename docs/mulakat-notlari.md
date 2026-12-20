@@ -1,0 +1,279 @@
+# SecureCore — Mülakat notları
+
+Her aşama için: **ne yaptık**, **neden**, **karşılaşılan sorun ve çözümü**, **olası mülakat soruları**.
+Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler için `SECURITY.md`'ye bakın.
+
+> Tek cümlelik özet: SecureCore, VirtualBox'taki bir Ubuntu sunucusunda çalışan, sadece SSH tüneliyle
+> ulaşılan bir izleme/güvenlik paneli. Asıl odak panelin özellikleri değil, **her güvenlik kararının
+> gerekçesi, ödünleşimi ve sunucuyu kilitlemeden uygulanması**.
+
+---
+
+## Aşama 0 — Dağıtım altyapısı (deploy, provision, migration)
+
+**Ne yaptık**
+- `rootfs/`: sistemdeki gerçek yolların repodaki aynası (`rootfs/etc/x` → `/etc/x`).
+- `deploy/manifest`: her dosyanın sahip/grup/izin/aksiyonu. Listede olmayan dosya kurulmaz.
+- `deploy/install.sh`: idempotent, atomik, yedekli kurulum. `--dry-run` ile fark gösterir. `nginx -t` /
+  `sshd -t` başarısız olursa o çalıştırmadaki tüm değişiklikleri geri alır. sshd'yi asla yeniden başlatmaz.
+- `deploy/provision.sh`: gruplar/kullanıcılar, `/srv/securecore` setgid klasörleri, DB ve en az yetkili
+  GRANT'ler, self-signed TLS. `deploy/migrate.sh`: numaralı şema değişiklikleri, her çalıştırmadan önce DB yedeği.
+- `deploy/create-admin.sh`: admin şifresi komut satırına/repoya girmeden admin hesabı oluşturur.
+
+**Neden**
+- Sunucuda elle yapılan değişiklik izlenemez ve tekrarlanamaz. Repo tek doğru kaynak olunca her
+  değişiklik kod incelemesinden geçer. İzinler de buna dahil (manifest).
+- Tek yönetim kanalı SSH olduğu için kurulum aracının yarım iş bırakmaması gerekir. Bu yüzden atomik
+  yazma ve hata durumunda geri alma var.
+
+**Sorun → çözüm**
+- `migrate.sh --status` salt okunur olmalıyken takip tablosunu oluşturuyordu → düzeltildi.
+- `provision.sh --dry-run` "uygulanıyor" yazıyordu ama hiçbir şey uygulamıyordu. Yanıltıcı çıktı
+  düzeltildi; artık mevcut yetkileri ve uygulanacak ifadeleri gösteriyor.
+
+**Olası sorular**
+- *Neden Ansible gibi bir araç değil de bash?* — Tek sunuculu bir lab'da öğrenmek istediğim şey
+  idempotent, geri alınabilir kurulumun mantığıydı. Manifest + atomik yazma + doğrulama + geri alma,
+  bu araçların yaptığı işin özü. Ölçek büyürse Ansible'a geçmek doğal adım olur.
+- *"İdempotent" ne demek, nasıl sağladınız?* — Aynı komutu iki kez çalıştırmak ikinci seferde hiçbir
+  şeyi değiştirmez. Dosya içeriği ve izinleri hedefle karşılaştırılır, sadece fark varsa yazılır.
+- *Manifest'te olmayan dosya neden kurulmuyor?* — Bilinçli bir sürtünme: her yeni sistem dosyası için
+  sahibini ve iznini düşünmek zorunda kalıyorum. Yanlışlıkla 0644 bir gizli dosya kurulamaz.
+
+---
+
+## Aşama 1A — Kimlik doğrulama ve nginx sertleştirme
+
+**Ne yaptık**
+- Kullanıcı adı bazlı **kademeli gecikme**: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60),
+  15 dk sessizlikte sıfırlanır. Gecikme `sleep()` ile değil, DB'de `next_allowed_at` ile uygulanır.
+- Zamanlamaya karşı güvenli login: kullanıcı yoksa da bcrypt çalışır, hata mesajı her durumda aynıdır.
+- `guard.php`: her istekte DB'den aktiflik/rol kontrolü. DB'ye ulaşılamazsa 503 döner (fail closed).
+- Logout sadece POST + CSRF. CSP, `X-Frame-Options`, `nosniff`, `Permissions-Policy`, `server_tokens off`.
+- Port 80 ve Ubuntu'nun varsayılan sitesi kaldırıldı. nginx sadece `127.0.0.1:443`'te dinliyor.
+- `create-admin.sh --reset`: şifre sıfırlama `password_changed_at` damgası koyar, guard bu andan önce
+  açılmış oturumları düşürür.
+
+**Neden**
+- Tam kilit (5 hata → 15 dk) saldırganın admin'i bilerek kilitlemesine izin verir (DoS). IP bazlı
+  engelleme ise tünel yüzünden anlamsız: her istek `127.0.0.1`'den gelir.
+- `sleep()` 5 FPM worker'ını uyutur; saldırgan birkaç istekle tüm paneli kilitlerdi.
+- Şifre sıfırlamanın amacı genelde "hesabım ele geçirildi" olduğu için, sıfırlama saldırganın açık
+  oturumunu da kapatmalı.
+
+**Sorun → çözüm**
+- `install.sh` ortadaki bir `die()` ile durduğunda önceki adımlar uygulanmış kalıyordu → `die()` de
+  geri alma yapacak şekilde düzeltildi. Kaldırılan dizinler eski sahip/izinleriyle geri oluşturuluyor.
+- HSTS bilinçli olarak eklenmedi: tarayıcılar IP için yok sayar, `localhost`'ta ise aynı makinedeki
+  tüm `http://localhost` geliştirme sitelerini bozar.
+
+**Olası sorular**
+- *Neden hesap kilitleme yerine gecikme?* — Kilitleme, saldırgana meşru kullanıcıyı dışarıda tutma
+  imkânı verir. Gecikme tahmin hızını dakikada ~1'e düşürür, meşru kullanıcı en fazla 60 sn bekler.
+  Ödünleşimi: yavaş ve uzun süreli tahmin tamamen durmaz, o yüzden güçlü şifre şart.
+- *Kullanıcı adı tespitini (enumeration) nasıl engellediniz?* — Aynı hata mesajı ve aynı yanıt süresi.
+  Kullanıcı yokken de sahte bir bcrypt doğrulaması yapılıyor (ölçüm: ~345 ms ve ~338 ms).
+- *Logout neden GET değil?* — GET ile çıkış, başka bir sitedeki `<img src=".../logout">` ile kullanıcıyı
+  habersizce çıkarabilir. State değiştiren her istek POST + CSRF.
+
+---
+
+## Aşama 1B — Modüler durum API'si ve canlı veriler
+
+**Ne yaptık**
+- Durum API'si web kökünden `/etc/securecore/lib/` altına modüller olarak taşındı: `system`, `services`,
+  `identity`, `departments`, `security`.
+- Sabit kodlanmış değerler kaldırıldı: ağ arayüzü varsayılan rotadan bulunuyor. Panel hesapları
+  `/etc/passwd` ve `/etc/group` ile karşılaştırılıyor. Klasör izinleri (2770 + setgid) kontrol ediliyor.
+  Uyarılar `security.json` ve `audit_logs`'tan kural tabanlı üretiliyor.
+- Migration 002: `departments.linux_group`, `users.linux_username`, `users.password_changed_at`.
+
+**Neden**
+- Panelin gösterdiği her şey gerçek sistemden gelmeli. Statik HTML'deki "her şey yolunda" bir güvenlik
+  panelinde en tehlikeli şeydir.
+- Web kökü dışındaki kod, nginx yanlış yapılandırılsa bile kaynak kodu olarak indirilemez.
+
+**Sorun → çözüm (repoda kısmen var)**
+- 1B'den sonra panel **"API Offline"** gösterdi. Tarayıcı konsolunda `toFixed` kaynaklı bir `TypeError`
+  vardı: JSON yapısı değişmişti, eski `app.js` artık olmayan bir alanı (`data.network_rx_mbps`) okuyup
+  `undefined.toFixed()` çağırıyordu. Tek alandaki hata bütün render'ı düşürdüğü için panel tamamen
+  "offline" görünüyordu.
+- Kök nedenler: (1) nginx statik dosyalara `Cache-Control` göndermiyordu, tarayıcı eski `app.js`'i
+  kullandı. (2) Önbellek gerçek bir hatayı da gizliyordu: yeni `app.js`'te 1B düzenlemesinden kalan
+  bir sözdizimi hatası vardı.
+- Çözüm: statik dosyalar `expires -1` ile servis ediliyor (`no-cache`, ETag ile 304). `add_header`
+  kullanılmadı çünkü location içindeki `add_header` sunucu düzeyindeki güvenlik başlıklarını siler.
+  Her kart kendi try/catch'iyle render ediliyor: eksik alan sadece o kartta "--" olarak görünüyor,
+  panel çökmüyor.
+- **Node testleri eklendi** (`tests/frontend/`, npm paketi yok, sahte DOM + fixture). Testler her
+  üst düzey anahtarın eksik olduğu durumu, bozuk değerleri, 1B öncesi API şeklini, HTTP 503'ü ve
+  geçersiz JSON'u deniyor. Doğrulama: düzeltilmiş `app.js` 28/28 geçiyor. Aynı testler 1A'nın `app.js`'inde
+  28'in 25'inde, sözdizimi hatalı 1B sürümünde 28'in 28'inde başarısız oluyor. Yani testler bu hataları yakalıyor.
+
+**Olası sorular**
+- *Bu hatadan ne öğrendiniz?* — API sözleşmesi değişince frontend'in de test edilmesi gerekiyor;
+  "kodu okudum, doğru görünüyor" yeterli değil. Artık API şekli değişirse önce fixture güncelleniyor,
+  sonra testler çalıştırılıyor. Bir de tek bir alandaki hata tüm arayüzü düşürmemeli.
+- *Önbellek sorununu neden `?v=2` gibi bir sürüm parametresiyle çözmediniz?* — O da bir yöntem, ama
+  build adımı olmayan bir projede her değişiklikte elle güncellenmesi gerekir ve unutulur.
+  `no-cache` + ETag her istekte doğrular, değişmeyen dosya için yine 304 ile ucuzdur.
+- *Neden npm/Jest değil?* — Sunucuya bağımlılık ağacı getirmemek için. Node'un yerleşik `node:test`
+  ve `vm` modülleri bu boyuttaki bir dosya için yeterli.
+
+---
+
+## Aşama 1C — Çalışan görünümler, denetim kayıtları, güvenli tarama, sıkı CSP
+
+**Ne yaptık**
+- Tüm görünümler (Dashboard, Users, Departments, Security, Logs) `index.html`'de sabit HTML olarak
+  duruyor. `app.js` sadece `textContent` ile dolduruyor, HTML üretmiyor.
+- `/api/logs.php`: sayfalama, beyaz listeli filtreler, prepared statement, LIKE joker kaçışlama.
+- **Run Security Scan:** `www-data` sadece boş bir istek dosyası bırakıyor. systemd `securecore-scan.path`
+  bunu görünce root toplayıcıyı çalıştırıyor.
+- CSP'den `'unsafe-inline'` kaldırıldı: inline stil/script kalmadı. Test bunu her çalıştırmada kontrol ediyor.
+- API 401 dönünce yoklama duruyor, "Oturumunuz sona erdi" yazılıyor, `location.replace` ile login'e gidiliyor.
+- "Restart Nginx" butonu kaldırıldı.
+
+**Neden**
+- Web sürecine sudo vermek, paneldeki tek bir açığı root'a yükseltme yoluna çevirir. İstek dosyası
+  deseninde web süreci root'un **ne** yapacağını belirleyemez, sadece **ne zaman** yapacağını belirler.
+- `'unsafe-inline'` olan bir CSP, XSS'e karşı korumanın büyük kısmını kaybeder.
+
+**Sorun → çözüm**
+- Oturum bitince hâlâ yolda olan bir API yanıtı "süresi doldu" ekranının üzerine yazabiliyordu
+  (yarış durumu) → 401 sonrası gelen yanıtlar yok sayılıyor. Test bu sırayı da deniyor.
+- Login sayfası "oturum doldu" mesajını URL'den metin olarak almıyor, sadece `expired=1` bayrağını
+  okuyor. Böylece URL ile sahte mesaj enjekte edilemiyor.
+
+**Olası sorular**
+- *Panelden root işlemini güvenli nasıl tetiklediniz?* — Web süreci sadece boş bir dosya oluşturabiliyor
+  (dizin `root:www-data 0730`, listelenemiyor). systemd path birimi root servisini başlatıyor, servis
+  dosyanın içeriğine bakmıyor. Ele geçirilmiş bir panel en fazla fazladan bir tarama tetikler, o da
+  20 sn hız sınırına tabi.
+- *Neden `innerHTML` değil `textContent`?* — Sunucudan gelen veri (örneğin denetim kaydındaki bir
+  kullanıcı adı) HTML olarak yorumlanmaz, stored XSS olmaz. `innerHTML` sadece sabit şablonlarda kullanılıyor.
+- *CSP'yi sıkılaştırırken ne bozuldu?* — Login'in `<style>` bloğu ve inline `style=""` durum gösterimleri.
+  Stiller CSS dosyalarına, durumlar `data-state` attribute'larına taşındı.
+
+---
+
+## Aşama 2A — Süreç izolasyonu: toplayıcı sandbox'ı, DB yedeği, PHP-FPM havuzu
+
+**Ne yaptık**
+- Python toplayıcısı (root) systemd ile sandbox'landı: `ProtectSystem=strict`, sadece 3 yetenek
+  (`CAP_NET_ADMIN CAP_NET_RAW CAP_CHOWN`), ağ trafiği yok, syscall filtresi.
+  `systemd-analyze security` puanı **9.6 → 2.3**.
+- Günlük DB yedeği (`securecore-backup.timer`, 03:30, `Persistent`): `--single-transaction`, `gzip -t`
+  kontrolü, 14 gün saklama, `root 0700`. **Geri yükleme testi yapıldı.**
+- SecureCore'a özel PHP-FPM havuzu: `open_basedir`, `allow_url_fopen=Off`, FFI kapalı, `exec` ailesi kapalı.
+- Servis durumları artık toplayıcıdan geliyor: PHP hiç komut çalıştırmıyor.
+
+**Neden**
+- Toplayıcı root olmak zorunda (UFW okumak `CAP_NET_ADMIN` ister), ama root'un her şeyi yapabilmesine
+  gerek yok. Sandbox, toplayıcıdaki bir hatanın etkisini sınırlar.
+- Bir dosya okuma açığı `open_basedir` sayesinde `/etc/shadow`'a, TLS anahtarına veya yedeklere uzanamaz.
+- Geri yüklenmemiş yedek yedek değildir; bu yüzden geri yükleme de test edildi.
+
+**Sorun → çözüm (öğrenilen ana ders)**
+- `disable_functions` ilk olarak **havuz bazında** verildi. Kurulumdan sonra panel çöktü:
+  `auth.php`'deki `session_status()` çağrısı
+  `sodium_crypto_aead_aes256gcm_encrypt() expects exactly 4 arguments` (**ArgumentCountError**) verdi.
+- Neden: OPcache'in paylaşımlı belleği bir FPM master'ındaki **tüm havuzlar için ortak**. Havuz bazlı
+  `disable_functions` ise sadece o havuzun fonksiyon tablosunu değiştiriyor. Kurulum sırasında nginx
+  birkaç ms eski `www` soketine istek gönderdi. Kod `www` havuzunda derlendi, `securecore` havuzunda
+  çalıştı. Önbellekteki dahili fonksiyon referansı yanlış fonksiyonu gösterdi.
+- Çözüm: liste FPM genelinde `conf.d/99-securecore.ini`'ye taşındı, böylece her havuzun tablosu aynı.
+  Değişiklikten sonra php-fpm **restart** edildi (opcache kesin temizlensin). Hata, iki havuzlu geçici
+  bir FPM master'ında yeniden üretildi. Düzeltme gerçek FPM soketinde aynı sırayla
+  (`www`'de derle, `securecore`'da çalıştır) doğrulandı.
+
+**Olası sorular**
+- *Karşılaştığınız en ilginç hata neydi?* — Yukarıdaki OPcache hatası. Hata mesajı tamamen alakasız
+  bir fonksiyondan (sodium) bahsediyordu. Ders: bir güvenlik ayarının **nerede** uygulandığı, ne olduğu
+  kadar önemli. Paylaşımlı bir önbellek, izolasyon sınırını sandığım yerden geçirmiyordu.
+- *Neden ayrı bir Linux kullanıcısı (`securecore-web`) açmadınız?* — MariaDB unix_socket kimliği ve
+  `root:www-data` dosya izinleri `www-data`'ya bağlı. Hepsini birlikte taşımak gerekiyordu, bilinçli
+  olarak ertelendi ve `SECURITY.md`'de ödünleşim olarak yazıldı.
+- *Yedeklemenin zayıf noktası ne?* — Yedek aynı diskte duruyor, disk arızasına karşı koruma değil.
+  Gerçek ortamda başka bir makineye ya da şifreli depolamaya kopyalanmalı.
+
+---
+
+## Aşama 2B — fail2ban (sshd jail'i)
+
+**Ne yaptık**
+- fail2ban 1.1.0, tek jail `sshd` (`jail.d/securecore.local`): `ignoreip = 127.0.0.1/8 ::1 10.0.2.2`,
+  nftables, `aggressive` mod, 10 dk'da 3 hata, 10 dk ban → artarak en fazla 1 gün.
+- Ayar dosyası paketten **önce** kuruldu: Ubuntu paketi kurulur kurulmaz fail2ban'ı başlatıyor ve
+  varsayılan ignoreip'te 10.0.2.2 yok.
+- Test: 192.0.2.10 elle ban/unban. Host'tan hatalı SSH → "Ignore 10.0.2.2 by ip". UFW etkilenmedi.
+
+**Neden**
+- VirtualBox NAT yüzünden her SSH bağlantısı sunucuya 10.0.2.2'den geliyor. 10.0.2.2 banlanırsa
+  tek yönetim kanalı kapanır.
+- `nftables` banaction kendi tablosunu kullanıyor, UFW kurallarını ve panelin güvenlik taramasını kirletmiyor.
+- `aggressive`: şifre girişi kapalı olduğu için botlar "Failed password" değil `[preauth]` satırları
+  üretir. `normal` mod bunların çoğunu kaçırır (`fail2ban-regex` ile 3 satırda 1'e karşı 3 eşleşme).
+
+**Sorun → çözüm**
+- **Ubuntu'nun varsayılan sshd jail'i hiçbir şey yakalamıyordu.** `defaults-debian.conf` sadece
+  `_COMM=sshd` ile eşleşiyor. OpenSSH 9.8+ (burada 10.2) kimlik doğrulama loglarını **`sshd-session`**
+  sürecinden yazıyor. Jail "çalışıyor" görünüyordu ama tek bir başarısız giriş görmüyordu.
+  `journalmatch`'e `_COMM=sshd-session` eklendi, journal'daki gerçek satırlarla test edildi.
+- **Dürüst not:** bu NAT lab'ında saldırgan da 10.0.2.2 olarak görünür. Yani fail2ban saldırıyı
+  **tespit eder ve kaydeder ama banlayamaz**. Bridge ağda ya da gerçek IP'li bir sunucuda aynı ayar
+  gerçek ban uygular. Buradaki asıl SSH koruması, sadece anahtarla giriştir.
+- Web login jail'i bilinçli olarak yok: panel istekleri hep 127.0.0.1'den gelir ve bu adres muaf
+  olmak zorunda. Hiç ban uygulayamayacak bir jail yanlış güven verirdi.
+
+**Olası sorular**
+- *fail2ban'ın çalıştığını nasıl doğruladınız?* — Servisin "active" olması yetmedi; gerçek bir hatalı
+  giriş üretip jail'in onu gördüğünü kontrol ettim. Varsayılan ayarın sessizce etkisiz olduğunu
+  böyle buldum. Ders: güvenlik kontrolünü çalışıyor saymadan önce test et.
+- *Lab'da banlayamıyorsa neden kurdunuz?* — Algılama ve kayıt yine değerli. Ayar gerçek ortama
+  olduğu gibi taşınabilir. Sınırlamayı da gizlemek yerine belgeledim.
+- *Neden `recidive` jail'i yok?* — `bantime.increment` tekrar eden IP'nin süresini zaten katlıyor
+  (en fazla 1 gün). Ayrı bir jail gereksiz karmaşıklık olurdu.
+
+---
+
+## Aşama 2C — SSH sertleştirme
+
+**Ne yaptık**
+- `/etc/ssh/sshd_config.d/00-securecore.conf`: `AllowUsers istadmin`, `AuthenticationMethods publickey`,
+  `MaxAuthTries 4`, `LoginGraceTime 30`, `AllowTcpForwarding local`, ajan/X11 yönlendirme kapalı,
+  `ClientAliveInterval 300` × 3, `LogLevel VERBOSE`.
+- `00-` öneki: sshd'de bir ayarın **ilk okunan** değeri geçerli. Dosyamız `50-cloud-init.conf`'tan ve ana
+  `sshd_config`'ten önce okunuyor (`sshd -T` ile doğrulandı).
+- Port, `ListenAddress` ve şifreleme algoritmaları bilinçli olarak varsayılan bırakıldı.
+
+**Neden — öncelik kilitlenmemek**
+- SSH bu sunucunun **tek yönetim kanalı**. Hatalı bir ayar, VM konsoluna inmeyi gerektirir. Bu yüzden
+  uygulama yöntemi ayarların kendisi kadar önemliydi:
+  1. `install.sh` dosyayı kurar ve `sshd -t` ile doğrular (başarısızsa geri alır), sshd'ye dokunmaz.
+  2. `systemctl reload ssh` (**restart değil**): reload mevcut oturumları düşürmez.
+  3. Eski oturum açık dururken **yeni pencereden** hem normal hem `-L` tünelli giriş test edildi.
+  4. Önceki dosyanın yedeği ve geri alma komutu önceden hazırdı.
+- Port değiştirmek yerine **gerçek saldırı yüzeyi** küçültüldü: sadece bir kullanıcı (`AllowUsers`),
+  sadece anahtar (`AuthenticationMethods publickey`), sadece yerel tünel (`-R` ile dışarı kanal açılamaz).
+  Port değişikliği botların log gürültüsünü azaltır ama güvenlik sağlamaz. Burada ise NAT eşlemesiyle
+  birlikte kilitlenme riski getirirdi.
+
+**Sorun → çözüm**
+- Loglarda `::ffff:10.0.2.2` görüldü: ignoreip'e eklenmeli mi? Kaynak sshd değil, `[::]:9090`'da dinleyen
+  **Cockpit**'ti (IPv4 bağlantı, IPv4-mapped IPv6 olarak görünüyor). Tahminle girdi eklemek yerine
+  **fail2ban'ın kendi kodu** (`Filter.inIgnoreIPList()`) ile test edildi: `::ffff:10.0.2.2` → `10.0.2.2`,
+  ignored=True. `::ffff:10.0.2.3` ise ignored=False, yani eşleşme gevşek değil. Ek girdi gerekmedi.
+- `MaxAuthTries 3` yerine 4: istemcinin sunduğu her açık anahtar bir deneme sayılır. İstemcide birden
+  çok anahtar varsa meşru giriş reddedilebilirdi.
+
+**Olası sorular**
+- *Uzaktaki bir sunucuda SSH ayarını nasıl güvenle değiştirirsiniz?* — `sshd -t` ile doğrula, restart
+  değil reload kullan, mevcut oturumu kapatma, ikinci pencereden test et, geri alma komutunu önceden
+  hazırla. İkinci oturum başarılı olmadan ilkini kapatmam.
+- *Neden SSH portunu değiştirmediniz?* — Port değiştirmek gizleme (security through obscurity), saldırı
+  yüzeyini küçültmez. Şifre girişi kapalı ve sadece tek kullanıcı izinliyken kaba kuvvetin şansı yok.
+  Port değişikliği bu NAT kurulumunda sadece kilitlenme riski eklerdi.
+- *Şifreleme algoritmalarını neden elle seçmediniz?* — OpenSSH 10.2 varsayılanları modern (kuantuma
+  dayanıklı `mlkem768x25519-sha256` öncelikli, CBC yok). Elle yazılan liste zamanla eskir ve istemci
+  uyumsuzluğu riski taşır. Paket güncellemeleriyle gelen varsayılanları takip etmek daha güvenli.

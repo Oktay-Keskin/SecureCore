@@ -75,6 +75,7 @@ Panel: ssh -p 2222 -L 8443:127.0.0.1:443 ... → https://127.0.0.1:8443
 | `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
+| `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
 
 Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | Dosya | Görev |
@@ -128,6 +129,8 @@ systemctl --failed --no-legend; sudo nginx -t
 - Her tamamlanan adımdan sonra anlamlı commit; **push için kullanıcıya sorulur.**
 - Plan aşamalarının (0, 1A, 1B, 1C, 2, 3, 4) her birinin sonunda durulur: yapılanların özeti,
   test adımları, 2–3 cümlelik mülakat notu (Türkçe); onay olmadan sonraki bölüme geçilmez.
+- Her aşamanın sonunda `docs/mulakat-notlari.md`'ye o aşamanın bölümünü ekle (ne yaptık, neden,
+  sorun → çözüm, 2–3 olası mülakat sorusu + kısa cevap).
 
 ## Kod kuralları
 - PHP: tüm DB erişimi PDO prepared statement; çıktı `htmlspecialchars`;
