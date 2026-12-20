@@ -97,6 +97,52 @@ server {
         fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
+    # --- Çalışan portalı (Aşama 3B). Kod web kökü dışında (/etc/securecore/portal/); ayrı oturum
+    #     çerezi (SECUREPORTALSESSID, path=/portal/). Sadece burada listelenen yollar servis edilir.
+    location = /portal {
+        return 301 /portal/;
+    }
+
+    location = /portal/ {
+        limit_except GET POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/portal/index.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
+    }
+
+    location = /portal/login.php {
+        # Panel girişiyle aynı limit, ayrı bölge (bkz. conf.d/securecore-rate-limit.conf)
+        limit_req zone=securecore_portal_login burst=5 nodelay;
+        limit_req_status 429;
+        error_page 429 /errors/429-portal.html;
+        limit_except GET POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/portal/login.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
+    }
+
+    location = /portal/ticket.php {
+        limit_except GET POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/portal/ticket.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
+    }
+
+    location = /portal/logout.php {
+        limit_except POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/portal/logout.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
+    }
+
+    location = /errors/429-portal.html {
+        internal;
+    }
+
     # Statik dosyalar: "Cache-Control: no-cache" → tarayıcı her kullanımda ETag ile sorar,
     # değişmediyse 304 döner. Başlık yokken tarayıcı "sezgisel önbellek" ile eski app.js'i
     # günlerce sormadan kullanabiliyordu (yeni API + eski JS = bozuk panel).
@@ -108,6 +154,11 @@ server {
     }
 
     location = /css/auth.css {
+        expires -1;
+        try_files $uri =404;
+    }
+
+    location = /css/portal.css {
         expires -1;
         try_files $uri =404;
     }

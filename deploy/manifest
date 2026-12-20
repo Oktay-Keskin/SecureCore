@@ -70,6 +70,7 @@ f /var/www/securecore/css/style.css                      root  www-data 0640 non
 f /var/www/securecore/css/portal.css                     root  www-data 0640 none
 f /var/www/securecore/css/auth.css                       root  www-data 0640 none
 f /var/www/securecore/errors/429.html                    root  www-data 0640 none
+f /var/www/securecore/errors/429-portal.html             root  www-data 0640 none
 f /var/www/securecore/js/app.js                          root  www-data 0640 none
 # Eski API kodu web kökündeydi; artık /etc/securecore/api/ + lib/ (web kökü dışında).
 # Önce dosya, sonra boş dizin kaldırılır. assets/ hiç kullanılmayan boş bir dizindi.
