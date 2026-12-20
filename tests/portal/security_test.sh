@@ -54,6 +54,24 @@ panel_login() { c "$1" "$BASE/login.php" >/dev/null
                 printf '%s' "$3" | c "$1" "$BASE/login.php" --data-urlencode "csrf=$t" \
                   --data-urlencode "username=$2" --data-urlencode "password@-"; }
 
+# must_login <etiket> <HTTP kodu>: giriş 303 değilse testi hemen durdur. Yanlış şifre / oluşturulmamış
+# hesap, sonraki her kontrolü 302'ye düşürüp onlarca zincirleme FAIL üretiyordu.
+must_login() { if [[ $2 == 303 ]]; then ok "$1 girişi → 303"
+               else printf '\e[31m%s girişi başarısız (HTTP %s), test durduruldu.\e[0m\n' "$1" "$2" >&2; exit 1; fi; }
+
+echo "== 0. Panel hesaplarının girişi (önce doğrulanır; portal girişleri bölüm 3'te)"
+# Portal girişleri burada YAPILMAZ: bölüm 2'deki gecikme testi portal nginx kovasını (6/dk, burst 5)
+# kullanır; önüne 2 giriş eklemek PHP 429'u yerine nginx 429'u tetikleyebilir.
+JD2=$WORK/admin2; JO=$WORK/oper; JV=$WORK/view
+[[ -n $ADMIN ]] && must_login "$ADMIN (admin)"    "$(panel_login "$JD2" "$ADMIN" "$PW_ADMIN")"
+if [[ -n $OPER ]]; then
+    must_login "$OPER (operator)" "$(panel_login "$JO" "$OPER" "$PW_OPER")"
+    expect "  yönlendirme /tickets/" "$(location)" /tickets/
+    must_login "$VIEW (viewer)"   "$(panel_login "$JV" "$VIEW" "$PW_VIEW")"
+    expect "  yönlendirme /tickets/" "$(location)" /tickets/
+    unset PW_OPER PW_VIEW
+fi
+
 echo "== 1. Oturumsuz erişim"
 J0=$WORK/anon
 expect "GET /portal/ oturumsuz → 302"            "$(c "$J0" "$BASE/portal/")" 302
@@ -75,8 +93,8 @@ echo "   (nginx kovası boşalsın diye 25 sn bekleniyor)"; sleep 25
 
 echo "== 3. Girişler"
 JA=$WORK/a; JB=$WORK/b
-expect "$A girişi → 303" "$(portal_login "$JA" "$A" "$PW_A")" 303
-expect "$B girişi → 303" "$(portal_login "$JB" "$B" "$PW_B")" 303
+must_login "$A (çalışan)" "$(portal_login "$JA" "$A" "$PW_A")"
+must_login "$B (çalışan)" "$(portal_login "$JB" "$B" "$PW_B")"
 [[ $(cookie "$JA" SECUREPORTALSESSID) != "" ]] && ok "çerez adı SECUREPORTALSESSID" || bad "portal çerezi" "yok"
 # Path'i sunucunun gönderdiği Set-Cookie'den oku: curl, jar'a yazarken sondaki '/'yi siler
 # (jar'da "/portal" görünür). /portal/ doğru değerdir; RFC 6265'e göre ikisi de /portalX'e gitmez.
@@ -162,11 +180,6 @@ expect "çalışan (portal) jar ile /tickets/ → 302" "$(c "$JA" "$BASE/tickets
 expect "GET /tickets/layout.php (listede yok) → 404" "$(c "$WORK/anon11" "$BASE/tickets/layout.php")" 404
 expect "POST /tickets/ (sadece GET) → 403 (nginx)" "$(c "$WORK/anon11" -X POST "$BASE/tickets/")" 403
 if [[ -n $OPER ]]; then
-    JO=$WORK/oper; JV=$WORK/view
-    expect "operator girişi → 303" "$(panel_login "$JO" "$OPER" "$PW_OPER")" 303
-    expect "  yönlendirme /tickets/" "$(location)" /tickets/
-    expect "viewer girişi → 303"   "$(panel_login "$JV" "$VIEW" "$PW_VIEW")" 303
-    unset PW_OPER PW_VIEW
     for J in "$JO" "$JV"; do
         r=$([[ $J == "$JO" ]] && echo operator || echo viewer)
         expect "$r GET / (dashboard) → 403"     "$(c "$J" "$BASE/")" 403
@@ -244,8 +257,6 @@ if [[ -n $OPER ]]; then
     grep -q 'name="action"' "$WORK/body" && bad "  kapalı ticket'ta form var" "action" || ok "  kapalı ticket'ta form yok"
 
     if [[ -n $ADMIN ]]; then
-        JD2=$WORK/admin2
-        expect "admin girişi → 303 (/)" "$(panel_login "$JD2" "$ADMIN" "$PW_ADMIN")" 303
         expect "admin /tickets/ → 200"  "$(c "$JD2" "$BASE/tickets/")" 200
         c "$JD2" -g "$BASE/api/logs.php?action=ACCESS_DENIED_ROLE&per_page=100" >/dev/null
         grep -q "Role viewer denied: POST /tickets/ticket.php" "$WORK/body" && ok "  audit: viewer POST → ACCESS_DENIED_ROLE" || bad "  audit ACCESS_DENIED_ROLE" "yok"
