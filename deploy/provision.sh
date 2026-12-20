@@ -52,7 +52,7 @@ SRV_ROOT=/srv/securecore
 DB_NAME=securecore_db
 TLS_DIR=/etc/nginx/securecore-tls
 
-PACKAGES=(nginx php8.5-fpm php8.5-mysql mariadb-server python3 ufw cockpit openssl)
+PACKAGES=(nginx php8.5-fpm php8.5-mysql php8.5-curl mariadb-server python3 ufw cockpit openssl zstd)
 
 # ------------------------------------------------------------------ 1. paketler
 log "== 1. Paket kontrolü"

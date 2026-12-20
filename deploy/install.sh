@@ -295,7 +295,11 @@ install_file() {
         mv -fT "$tmp" "$dest"
     fi
     mark_changed "$dest" "$action"
-    if [[ $path == *.timer || $path == *.path ]]; then
+    # Tetikleyiciler (*.timer, *.path) ve [Install] bölümü olan sürekli servisler (ör. ollama.service)
+    # değişince restart / ilk kurulumda enable --now edilir. Timer'ın tetiklediği oneshot servislerde
+    # [Install] yoktur; onlara dokunulmaz (bir sonraki tetiklemede yeni hâli çalışır).
+    if [[ $path == *.timer || $path == *.path ]] \
+       || { [[ $path == /etc/systemd/system/*.service ]] && grep -q '^\[Install\]' "$src"; }; then
         CHANGED_TIMERS+=("$(basename "$path")")
         [[ $existed -eq 0 ]] && NEW_UNITS[$(basename "$path")]=1
     fi

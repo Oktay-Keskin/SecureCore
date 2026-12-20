@@ -47,6 +47,8 @@ f /etc/securecore/lib/departments.php                    root  www-data 0640 non
 f /etc/securecore/lib/security.php                       root  www-data 0640 none
 # İzlenen systemd birimleri: PHP (etiketler) ve toplayıcı (durumlar) için TEK liste
 f /etc/securecore/monitored-units.conf                   root  www-data 0640 none
+# AI helpdesk ayarları (model, endpoint, timeout, token sınırı)
+f /etc/securecore/helpdesk.ini                          root  www-data 0640 none
 
 # --- Web kökü (nginx sadece belirli yolları servis eder)
 d /var/www/securecore                                    root  www-data 0750 none
@@ -107,3 +109,7 @@ f /etc/systemd/system/cockpit.socket.d/securecore.conf   root  root     0644 sys
 d /etc/fail2ban                                          root  root     0755 none
 d /etc/fail2ban/jail.d                                   root  root     0755 none
 f /etc/fail2ban/jail.d/securecore.local                  root  root     0644 fail2ban
+
+# --- Ollama (AI helpdesk, Aşama 3A). İkili deploy/install-ollama.sh ile kurulur (CPU-only,
+# SHA256 sabit). Durum dizini /var/lib/ollama systemd StateDirectory ile oluşturulur.
+f /etc/systemd/system/ollama.service                     root  root     0644 systemd
