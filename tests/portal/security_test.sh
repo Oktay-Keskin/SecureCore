@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
-# SecureCore çalışan portalı — güvenlik testi (Aşama 3B). Gerçek nginx + PHP-FPM üzerinden, curl ile.
+# SecureCore çalışan portalı + Destek Talepleri — güvenlik testi (3B, 3C-1). Gerçek nginx + PHP-FPM, curl.
 #
-#   tests/portal/security_test.sh <çalışanA> <çalışanB> [admin_kullanıcı]
+#   tests/portal/security_test.sh <çalışanA> <çalışanB> [admin|-] [operator viewer]
 #
 # Şifreler read -s ile sorulur (argüman/ortam değişkeni/dosya yok). root gerekmez.
 # İki FARKLI çalışan hesabı gerekir (deploy/create-employee.sh). Admin verilirse realm testleri
-# admin oturumuyla da yapılır.
+# admin oturumuyla da yapılır ("-" = atla). operator + viewer verilirse bölüm 11 (panel /tickets/:
+# rol ayrımı, cevap, durum geçişleri, viewer'ın yazamaması) çalışır (deploy/create-admin.sh --role).
 #
 # Sıra önemli: nginx portal login limiti dakikada 6 POST (burst 5). Önce gecikme testi, sonra
 # bekleme, sonra girişler; nginx limit testi EN SONDA (portal girişini ~1 dk 429'a düşürür).
@@ -19,11 +20,15 @@ WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 PASS=0; FAIL=0
 
 [[ $# -ge 2 && $1 != "$2" ]] || { sed -n '4p' "$0" | sed 's/^# //'; exit 2; }
-A=$1; B=$2; ADMIN=${3:-}
+A=$1; B=$2; ADMIN=${3:-}; OPER=${4:-}; VIEW=${5:-}
+[[ $ADMIN == - ]] && ADMIN=
+[[ -z $OPER || -n $VIEW ]] || { echo "operator verildiyse viewer da gerekli" >&2; exit 2; }
 
 read -rsp "$A şifresi: " PW_A; echo
 read -rsp "$B şifresi: " PW_B; echo
 [[ -n $ADMIN ]] && { read -rsp "$ADMIN (admin) şifresi: " PW_ADMIN; echo; }
+[[ -n $OPER ]] && { read -rsp "$OPER (operator) şifresi: " PW_OPER; echo
+                    read -rsp "$VIEW (viewer) şifresi: " PW_VIEW; echo; }
 
 ok()   { PASS=$((PASS+1)); printf '  \e[32mOK\e[0m   %s\n' "$1"; }
 bad()  { FAIL=$((FAIL+1)); printf '  \e[31mFAIL\e[0m %s  (%s)\n' "$1" "$2"; }
@@ -43,6 +48,11 @@ portal_login() { c "$1" "$BASE/portal/login.php" >/dev/null
                  local t; t=$(csrf_of)
                  printf '%s' "$3" | c "$1" "$BASE/portal/login.php" --data-urlencode "csrf=$t" \
                    --data-urlencode "username=$2" --data-urlencode "password@-"; }
+# panel_login <jar> <user> <pass> → HTTP kodu (aynı yöntem, panel girişi)
+panel_login() { c "$1" "$BASE/login.php" >/dev/null
+                local t; t=$(csrf_of)
+                printf '%s' "$3" | c "$1" "$BASE/login.php" --data-urlencode "csrf=$t" \
+                  --data-urlencode "username=$2" --data-urlencode "password@-"; }
 
 echo "== 1. Oturumsuz erişim"
 J0=$WORK/anon
@@ -136,7 +146,6 @@ if [[ -n $ADMIN ]]; then
     c "$JD" "$BASE/login.php" >/dev/null; TD=$(csrf_of)
     expect "admin panel girişi → 303" "$(printf '%s' "$PW_ADMIN" | c "$JD" "$BASE/login.php" \
         --data-urlencode "csrf=$TD" --data-urlencode "username=$ADMIN" --data-urlencode "password@-")" 303
-    unset PW_ADMIN
     expect "admin jar ile /portal/ → 302 (admin çerezi portalda geçersiz)" "$(c "$JD" "$BASE/portal/")" 302
     SD=$(cookie "$JD" SECURECORESESSID)
     expect "admin kimliği SECUREPORTALSESSID olarak → /portal/ 302" \
@@ -145,6 +154,110 @@ if [[ -n $ADMIN ]]; then
 else
     echo "   (admin kullanıcı verilmedi: admin oturumu testleri atlandı)"
 fi
+
+echo "== 11. Destek Talepleri (panel /tickets/, 3C-1)"
+expect "oturumsuz GET /tickets/ → 302"           "$(c "$WORK/anon11" "$BASE/tickets/")" 302
+expect "  yönlendirme /login.php"                "$(location)" /login.php
+expect "çalışan (portal) jar ile /tickets/ → 302" "$(c "$JA" "$BASE/tickets/")" 302
+expect "GET /tickets/layout.php (listede yok) → 404" "$(c "$WORK/anon11" "$BASE/tickets/layout.php")" 404
+expect "POST /tickets/ (sadece GET) → 403 (nginx)" "$(c "$WORK/anon11" -X POST "$BASE/tickets/")" 403
+if [[ -n $OPER ]]; then
+    JO=$WORK/oper; JV=$WORK/view
+    expect "operator girişi → 303" "$(panel_login "$JO" "$OPER" "$PW_OPER")" 303
+    expect "  yönlendirme /tickets/" "$(location)" /tickets/
+    expect "viewer girişi → 303"   "$(panel_login "$JV" "$VIEW" "$PW_VIEW")" 303
+    unset PW_OPER PW_VIEW
+    for J in "$JO" "$JV"; do
+        r=$([[ $J == "$JO" ]] && echo operator || echo viewer)
+        expect "$r GET / (dashboard) → 403"     "$(c "$J" "$BASE/")" 403
+        expect "$r /api/status.php → 403"       "$(c "$J" "$BASE/api/status.php")" 403
+        expect "$r /api/logs.php → 403"         "$(c "$J" "$BASE/api/logs.php")" 403
+        expect "  403 sonrası oturum korunur: /tickets/ → 200" "$(c "$J" "$BASE/tickets/")" 200
+    done
+
+    # Liste + filtreler (A'nın 4. bölümdeki ticket'ı: #$TID, durum open, konu XSS içerir)
+    expect "operator liste → 200" "$(c "$JO" "$BASE/tickets/")" 200
+    grep -q "ticket.php?id=$TID\"" "$WORK/body" && ok "  #$TID listede" || bad "  #$TID listede" "yok"
+    grep -q '<script>alert' "$WORK/body" && bad "  ham <script> listede!" "XSS" || ok "  listede ham <script> yok"
+    expect "?status=open → 200"  "$(c "$JO" "$BASE/tickets/?status=open")" 200
+    grep -q "ticket.php?id=$TID\"" "$WORK/body" && ok "  #$TID open filtresinde" || bad "  open filtresi" "#$TID yok"
+    expect "?status=closed&priority=high → 200" "$(c "$JO" "$BASE/tickets/?status=closed&priority=high")" 200
+    grep -q "ticket.php?id=$TID\"" "$WORK/body" && bad "  filtre çalışmıyor" "#$TID göründü" || ok "  #$TID closed filtresinde yok"
+    expect "?status=bogus → 422"   "$(c "$JO" "$BASE/tickets/?status=bogus")" 422
+    expect "?status[]=open → 422"  "$(c "$JO" -g "$BASE/tickets/?status[]=open")" 422
+    expect "?priority=urgent → 422" "$(c "$JO" "$BASE/tickets/?priority=urgent")" 422
+
+    # Detay
+    expect "operator detay #$TID → 200" "$(c "$JO" "$BASE/tickets/ticket.php?id=$TID")" 200
+    TO=$(csrf_of)
+    grep -q '&lt;script&gt;alert(1)&lt;/script&gt;' "$WORK/body" && ok "  konu/mesaj kaçışlanmış" || bad "  kaçış" "bulunamadı"
+    grep -q '<script>alert' "$WORK/body" && bad "  ham <script> detayda!" "XSS" || ok "  detayda ham <script> yok"
+    for q in 'id=abc' 'id=0' 'id[]=1' 'id=4000000000'; do
+        expect "detay geçersiz/olmayan $q → 404" "$(c "$JO" -g "$BASE/tickets/ticket.php?$q")" 404
+    done
+    T="$BASE/tickets/ticket.php?id=$TID"
+
+    # Personel cevabı (+ girdi doğrulama, CSRF)
+    expect "operator cevap (XSS içerikli) → 303" "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=reply --data-urlencode "body=staff-reply-ok $XSS")" 303
+    expect "cevap token'sız → 400"         "$(c "$JO" "$T" -d action=reply -d body=x)" 400
+    expect "cevap yanlış token → 400"      "$(c "$JO" "$T" -d csrf=deadbeef -d action=reply -d body=x)" 400
+    expect "cevap 4001 karakter → 422"     "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=reply -d "body=$L4001")" 422
+    expect "cevap body dizi → 422"         "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=reply -d 'body[]=x')" 422
+    expect "cevap boş → 422"               "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=reply -d 'body=   ')" 422
+    expect "action=delete → 422"           "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=delete)" 422
+    expect "action dizi → 422"             "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d 'action[]=reply' -d body=x)" 422
+    expect "olmayan ticket'a cevap → 404"  "$(c "$JO" "$BASE/tickets/ticket.php?id=4000000000" --data-urlencode "csrf=$TO" -d action=reply -d body=x)" 404
+    expect "A portalda kendi ticket'ı → 200" "$(c "$JA" "$BASE/portal/ticket.php?id=$TID")" 200
+    grep -q "IT Support ($OPER)" "$WORK/body" && ok "  cevap 'IT Support ($OPER)' olarak görünüyor" || bad "  personel cevabı" "portalda yok"
+    grep -q 'staff-reply-ok &lt;script&gt;' "$WORK/body" && ok "  cevaptaki XSS portalda kaçışlanmış" || bad "  cevap kaçışı" "bulunamadı"
+
+    # Viewer: sadece okur. Form yok; elle POST → 403 ve hiçbir şey değişmez.
+    expect "viewer detay → 200" "$(c "$JV" "$T")" 200
+    TV=$(csrf_of)
+    grep -q 'name="action"' "$WORK/body" && bad "  viewer'a form gösterildi" "action alanı" || ok "  viewer'a form yok"
+    grep -q 'Read-only' "$WORK/body" && ok "  'Read-only' notu" || bad "  Read-only notu" "yok"
+    expect "viewer cevap POST (geçerli token) → 403" "$(c "$JV" "$T" --data-urlencode "csrf=$TV" -d action=reply -d body=viewer-was-here)" 403
+    expect "viewer durum POST → 403"  "$(c "$JV" "$T" --data-urlencode "csrf=$TV" -d action=status -d status=in_progress)" 403
+    expect "viewer token'sız POST → 403 (rol, CSRF'ten önce)" "$(c "$JV" "$T" -d action=status -d status=resolved)" 403
+    c "$JO" "$T" >/dev/null
+    grep -q 'viewer-was-here' "$WORK/body" && bad "viewer'ın cevabı eklendi!" "yetki" || ok "viewer'ın cevabı eklenmedi"
+    grep -q 'class="badge open"' "$WORK/body" && ok "durum hâlâ open (viewer değiştiremedi)" || bad "durum" "open değil"
+
+    # Durum geçişleri: open→in_progress→resolved→in_progress (yeniden aç)→resolved→closed; diğerleri 409
+    st() { c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=status "$@"; }
+    expect "status dizi → 422"                 "$(st -d 'status[]=closed')" 422
+    expect "status=bogus → 422"                "$(st -d status=bogus)" 422
+    expect "open → closed (atlama) → 409"      "$(st -d status=closed)" 409
+    expect "open → open → 409"                 "$(st -d status=open)" 409
+    expect "open → in_progress → 303"          "$(st -d status=in_progress)" 303
+    expect "in_progress → closed → 409"        "$(st -d status=closed)" 409
+    expect "in_progress → resolved → 303"      "$(st -d status=resolved)" 303
+    expect "resolved → in_progress (yeniden aç) → 303" "$(st -d status=in_progress)" 303
+    expect "in_progress → resolved → 303"      "$(st -d status=resolved)" 303
+    expect "resolved → open → 409"             "$(st -d status=open)" 409
+    expect "resolved → closed → 303"           "$(st -d status=closed)" 303
+    expect "closed → in_progress → 409 (son durum)" "$(st -d status=in_progress)" 409
+    expect "kapalıya personel cevabı → 409"   "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d action=reply -d body=late)" 409
+    expect "kapalıya çalışan mesajı → 409"    "$(c "$JA" "$BASE/portal/ticket.php?id=$TID" --data-urlencode "csrf=$TA" -d body=late)" 409
+    c "$JO" "$T" >/dev/null
+    grep -q 'class="badge closed"' "$WORK/body" && ok "  panelde durum closed" || bad "  durum" "closed değil"
+    grep -q 'name="action"' "$WORK/body" && bad "  kapalı ticket'ta form var" "action" || ok "  kapalı ticket'ta form yok"
+
+    if [[ -n $ADMIN ]]; then
+        JD2=$WORK/admin2
+        expect "admin girişi → 303 (/)" "$(panel_login "$JD2" "$ADMIN" "$PW_ADMIN")" 303
+        expect "admin /tickets/ → 200"  "$(c "$JD2" "$BASE/tickets/")" 200
+        c "$JD2" -g "$BASE/api/logs.php?action=ACCESS_DENIED_ROLE&per_page=100" >/dev/null
+        grep -q "Role viewer denied: POST /tickets/ticket.php" "$WORK/body" && ok "  audit: viewer POST → ACCESS_DENIED_ROLE" || bad "  audit ACCESS_DENIED_ROLE" "yok"
+        c "$JD2" -g "$BASE/api/logs.php?action=TICKET_STATUS_CHANGED&per_page=100" >/dev/null
+        grep -q "Ticket #$TID status resolved -> closed" "$WORK/body" && ok "  audit: TICKET_STATUS_CHANGED" || bad "  audit TICKET_STATUS_CHANGED" "yok"
+        c "$JD2" -g "$BASE/api/logs.php?action=TICKET_STAFF_REPLY&per_page=100" >/dev/null
+        grep -q "ticket #$TID" "$WORK/body" && ok "  audit: TICKET_STAFF_REPLY" || bad "  audit TICKET_STAFF_REPLY" "yok"
+    fi
+else
+    echo "   (operator/viewer verilmedi: rol testleri atlandı)"
+fi
+unset PW_ADMIN
 
 echo "== 9. Çıkış"
 expect "GET logout → 403 (nginx)"   "$(c "$JA" "$BASE/portal/logout.php")" 403
@@ -170,8 +283,10 @@ cat <<EOF
 
 Denetim kayıtlarını kontrol et (sudo):
   sudo mariadb securecore_db -e "SELECT created_at, action, user_id, username_attempted, details
-    FROM audit_logs WHERE action LIKE 'PORTAL%' OR action LIKE 'TICKET%' ORDER BY id DESC LIMIT 25;"
+    FROM audit_logs WHERE action LIKE 'PORTAL%' OR action LIKE 'TICKET%' OR action = 'ACCESS_DENIED_ROLE'
+    ORDER BY id DESC LIMIT 40;"
 Beklenen: PORTAL_LOGIN_FAILED/THROTTLED/SUCCESS, TICKET_CREATED, TICKET_MESSAGE_ADDED,
-          TICKET_ACCESS_DENIED (#$TID, view + add message), PORTAL_SESSION_REVOKED yok, PORTAL_LOGOUT.
+          TICKET_ACCESS_DENIED (#$TID, view + add message), PORTAL_SESSION_REVOKED yok, PORTAL_LOGOUT;
+          (3C-1) TICKET_STAFF_REPLY, TICKET_STATUS_CHANGED ×5, ACCESS_DENIED_ROLE (operator/viewer).
 EOF
 (( FAIL == 0 ))
