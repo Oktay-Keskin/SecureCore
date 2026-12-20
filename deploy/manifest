@@ -97,6 +97,11 @@ x /etc/nginx/sites-enabled/default                       -     -        -    ngi
 # --- SSH sertleştirme (sshd ASLA otomatik yeniden başlatılmaz)
 f /etc/ssh/sshd_config.d/00-securecore.conf              root  root     0644 sshd
 
+# --- Cockpit (Aşama 2D): sadece 127.0.0.1:9090, erişim SSH tüneliyle. install.sh sadece
+# daemon-reload yapar; soket restart'ı (açık Cockpit oturumlarını düşürür) bilinçli olarak elle.
+d /etc/systemd/system/cockpit.socket.d                   root  root     0755 none
+f /etc/systemd/system/cockpit.socket.d/securecore.conf   root  root     0644 systemd
+
 # --- fail2ban (Aşama 2B). Dizinler paketten ÖNCE oluşturulabilsin diye listede: ayar dosyası
 # apt install'dan önce yerinde olursa fail2ban ilk açılışında bile 10.0.2.2'yi banlayamaz.
 d /etc/fail2ban                                          root  root     0755 none
