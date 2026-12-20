@@ -36,7 +36,15 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   (`tests/helpdesk/bench.py`, `docs/asama3a-ollama-olcumler.md`): 2.4 sn soğuk yükleme, ~11 t/s, ~1.2 GB.
   TR döngüye giriyor (+ ara sıra 500 `token repeat limit reached`) → **dil EN**. Model indirme deseni:
   `set-property --runtime ollama.service IPAddressDeny=` → pull → `/run/systemd/system.control/...` sil + daemon-reload.
-- **Sıradaki: 3B** (KB/sistem prompt'u; plan dosyasına bakılır; başlamadan kullanıcı onayı).
+- **3B tamamlandı** (2026-12-20, uygulandı + push): migration 003 (`employee`, `tickets`, `ticket_messages`,
+  `kb_articles`; www-data SELECT/INSERT). `/portal/`: `SECUREPORTALSESSID` path=/portal/ + oturumda `realm`;
+  panel/portal ortak `lib/login.php` (`sc_login`/`sc_logout`) ve `sc_guard(realm, rol)`; nginx ayrı zone
+  `securecore_portal_login`. IDOR → aynı 404 + `TICKET_ACCESS_DENIED`. `deploy/create-employee.sh`.
+  Test `tests/portal/security_test.sh` 62/62. Portal: https://127.0.0.1:8443/portal/
+- **Sıradaki: 3C** (KB içeriği + Ollama sohbeti + admin "Destek Talepleri"; `UPDATE(status)` için migration 004;
+  plan dosyasına bakılır; başlamadan kullanıcı onayı).
+- **Aşama 4 notu:** sürüm metni tutarsız — giriş sayfalarında "SecureCore V3.0", panelde "Version 1.1".
+  Tek sürüm kaynağına bağlanacak (örn. `/etc/securecore/version` → PHP şablonlara basar).
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -86,23 +94,28 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
 | `deploy/manifest` | rootfs'teki **her** dosyanın sahip/grup/izin/aksiyonu (listede yoksa kurulmaz); `x` = sistemde olmaması gereken yol |
 | `deploy/install.sh` | rootfs → sistem (idempotent, atomik, yedekli, doğrulamalı) |
 | `deploy/provision.sh` | rootfs dışı parçalar: gruplar/kullanıcılar, /srv klasörleri, DB+yetkiler, TLS |
+| `deploy/create-employee.sh` | Portal çalışanı oluşturur (`<user> <it\|hr\|finance\|management>`) / `--reset`; rol hep `employee` |
 | `deploy/create-admin.sh` | Panel admin'i oluşturur / `--reset` ile şifre sıfırlar (gizli okunur, eski oturumları düşürür) |
 | `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
 | `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
+| `tests/portal/security_test.sh` | Portal güvenlik testi (curl; IDOR, realm, CSRF, XSS, limitler); `<A> <B> [admin]`, şifreler gizli sorulur |
 | `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları |
 
 Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | Dosya | Görev |
 |---|---|
 | `auth.php` | PDO bağlantısı, oturum ayarları, CSRF |
-| `guard.php` | `sc_require_admin()`: oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi kontrolü |
+| `guard.php` | `sc_guard(realm, rol)` → `sc_require_admin()` / `sc_require_employee()`: oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi kontrolü |
 | `dashboard.php` | `/` → `index.html` şablonu (`{{CSRF_TOKEN}}`, `{{USERNAME}}` kaçışlanarak) |
 | `api/status.php` | `GET /api/status.php` → modülleri birleştirip JSON döner |
 | `api/logs.php` | `GET /api/logs.php` → denetim kayıtları (sayfalama, filtre) |
 | `api/scan.php` | `POST /api/scan.php` (CSRF başlığı) → tarama isteği dosyası; `securecore-scan.path` toplayıcıyı root olarak çalıştırır |
 | `logout.php` | `POST /logout.php` (CSRF) |
+| `lib/login.php` | `sc_login()` / `sc_logout()`: panel ve portal için ortak giriş/çıkış |
+| `lib/tickets.php` | ticket doğrulama + sahibe göre sorgular (IDOR'a karşı `id AND user_id`) |
+| `portal/*.php` | `/portal/` (index, ticket, login, logout; `layout.php` sadece include) — `sc_require_employee()` |
 | `lib/audit.php`, `lib/throttle.php` | denetim kaydı, kullanıcı adı bazlı kademeli gecikme |
 | `lib/system.php` | CPU/RAM/disk/ağ (varsayılan rota arayüzü otomatik bulunur) |
 | `lib/services.php` | izlenen birimlerin durumu (`monitored-units.conf` + `security.json`; `exec` yok) |

@@ -107,6 +107,50 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   sorgular prepared statement'tır ve LIKE joker karakterleri (`%`, `_`) kaçışlanır. DB yetkisi
   `SELECT` olduğu için bu uç kayıtları okuyabilir ama değiştiremez.
 
+## Çalışan portalı ve destek talepleri (Aşama 3B)
+### Oturum ayrımı (realm)
+- Portal ayrı çerez kullanır: `SECUREPORTALSESSID`, `path=/portal/` (panel: `SECURECORESESSID`, `path=/`).
+  Portal çerezi panele hiç gönderilmez; panel çerezi `/portal/`'a gönderilir ama portal onu okumaz.
+- Çerez adı tek başına yetmez: iki taraf aynı oturum dizinini kullanır ve `use_strict_mode` var olan bir
+  kimliği kabul eder. Bir realm'in oturum kimliği diğerinin çerezine elle yazılırsa o oturum yüklenirdi.
+  Bu yüzden girişte oturuma `realm` yazılır; `sc_guard(realm, rol)` hem realm'i hem rolü doğrular,
+  uymazsa oturumu **yok eder** (test edildi: iki yönde de 401/302, sonra asıl oturum da geçersiz).
+- Rol kontrolü ikinci katman: panel sadece `admin`, portal sadece `employee`; admin portal girişinde
+  `not_employee` ile reddedilir. Her istekte DB'den aktiflik/rol/şifre değişimi doğrulanır (panelle aynı).
+- Ödünleşim: realm eklendiğinde mevcut panel oturumları bir kez düştü (eski oturumlarda işaret yoktu).
+### Aynı koruma, aynı kod
+- Panel ve portal girişi tek fonksiyonu çağırır (`lib/login.php` → `sc_login`): kademeli gecikme
+  (`login_throttle.scope = 'portal'`, panelden ayrı sayaç), sabit süreli doğrulama, genel hata mesajı,
+  `session_regenerate_id`, `PORTAL_LOGIN_*` kayıtları. Kopyalanmış kod zamanla ayrışırdı.
+- nginx: `securecore_portal_login` bölgesi, panelle aynı oran (dakikada 6 POST, burst 5) ama **ayrı kova**:
+  tünel yüzünden herkes `127.0.0.1` olduğundan ortak kova, portal denemelerinin adminleri de 429'a
+  düşürmesi demekti. 429 sayfası portalda `/portal/login.php`'ye döner.
+### Yetkilendirme (IDOR)
+- Çalışana ait her sorgu `WHERE id = ? AND user_id = <oturumdaki id>`; `user_id` ve `department_id`
+  istemciden asla alınmaz (departman ticket açılırken DB'den kopyalanır).
+- Başkasının ticket'ı ile olmayan ticket **aynı 404 gövdesini** döner: 403 dönmek "bu numara var"
+  bilgisini sızdırırdı. Her deneme `TICKET_ACCESS_DENIED` olarak kaydedilir (iç gözlem sinyali).
+- `id` parametresi `^[1-9][0-9]{0,9}$` dışında ise (dizi, negatif, `1abc`) doğrudan 404.
+### Girdi ve çıktı
+- Konu 3–200, mesaj 1–4000 karakter (bayt değil, karakter). Sınır aşılırsa metin **kırpılmaz**, 422
+  döner; geçersiz UTF-8 reddedilir, kontrol karakterleri atılır (mesajda satır sonu kalır).
+- Kategori/öncelik beyaz liste; dizi ya da liste dışı değer **422**, sessiz varsayılan yok. (Bulgu: ilk
+  sürümde dizi değeri form varsayılanına düşüp ticket oluşturuyordu; test yakaladı, düzeltildi.)
+- Sayfalar sunucuda üretilir, JavaScript yok; tüm çıktı `h()` (`htmlspecialchars`, `ENT_QUOTES |
+  ENT_SUBSTITUTE`). CSP inline script'e izin vermediği için kaçış atlansa bile script çalışmaz.
+- Her form POST + CSRF; başarıda 303 (PRG). Spam sınırı: çalışan başına 10 dk'da 5 ticket (429).
+- Çıkışta CSRF hatası 400 döner, oturuma dokunulmaz. (Bulgu: `Location` başlığı PHP'de 400'ü 303'e
+  çeviriyordu — panelin çıkışında da; yönlendirme kaldırıldı.)
+### Veritabanı yetkileri
+- `www-data`: `tickets`, `ticket_messages` → sadece `SELECT, INSERT`; `kb_articles` → `SELECT`.
+  `UPDATE/DELETE` yok: portal ele geçirilse bile mevcut talepler değiştirilemez/silinemez. Durum
+  değişikliği (admin "Destek Talepleri", 3C) için `UPDATE (status)` ayrı migration'la verilecek.
+- Talep açan kullanıcı silinemez (FK `RESTRICT`): geçmiş kaybolmasın, hesap pasifleştirilir.
+- Demo çalışanlar `deploy/create-employee.sh` ile: şifre `read -s` iki kez, PHP'ye stdin'den; rol hep
+  `employee`; `--reset` sadece çalışan hesaplarında.
+- Doğrulama: `tests/portal/security_test.sh` (62 kontrol: IDOR, realm, CSRF, XSS, uzunluk/enum,
+  gecikme, nginx limiti, çıkış).
+
 ## Süreç izolasyonu (Aşama 2A)
 ### PHP-FPM: SecureCore'a özel havuz
 - nginx panel isteklerini sadece `securecore` havuzuna (`/run/php/php8.5-fpm-securecore.sock`) gönderir.

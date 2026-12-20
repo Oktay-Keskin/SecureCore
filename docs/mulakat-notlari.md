@@ -354,3 +354,39 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
   `IPAddressDeny=any` olarak kalıyor.
 - *Neden daha büyük model değil?* — 2 vCPU/5 GB RAM'de 1.5B ~11 token/sn veriyor; 3B yaklaşık yarı hız ve
   iki kat bellek demek. Önce ölçtüm, İngilizce kalite yeterli çıktı; Türkçe gerekirse 3B ölçülecek.
+
+---
+
+## Aşama 3B — Çalışan portalı ve destek talepleri (AI yok)
+
+**Ne yaptık**
+- Migration 003: `employee` rolü, `tickets`, `ticket_messages`, `kb_articles` (içerik 3C'de). `www-data`
+  sadece `SELECT/INSERT`.
+- `/portal/`: ayrı çerez (`SECUREPORTALSESSID`, path=/portal/) + oturumda `realm` işareti; giriş, kendi
+  ticket'larını listeleme, ticket açma, mesaj ekleme. JavaScript'siz, sunucuda üretilen sayfalar.
+- Panel ve portal girişi tek koda bağlandı (`sc_login`, `sc_logout`, `sc_guard`); nginx'te portal için ayrı
+  limit bölgesi. `deploy/create-employee.sh`; `tests/portal/security_test.sh` (62/62).
+
+**Neden**
+- Çalışanlar ve adminler farklı güven seviyeleri: aynı tarayıcıda bile oturumları birbirine karışmamalı.
+  Çerez adı yetmez (oturum dosyaları ortak), o yüzden oturumun kendisi hangi alana ait olduğunu taşır.
+- Ortak giriş kodu: "portal da panel kadar korumalı" cümlesi, kopyalanmış iki kod yerine tek koda dayanıyor.
+- IDOR'da 404: 403 "bu numara var ama senin değil" demek olurdu; ticket sayısı/varlığı sızmasın.
+
+**Sorun → çözüm**
+- Test "kategori dizi → 422" bekledi, 303 geldi: form kodu sadece string alanları doğrulamaya veriyordu,
+  dizi gelince varsayılan `other` kullanılıp ticket açılmıştı. Ham girdi doğrulamaya verildi; geçersiz tip = 422.
+- Token'sız çıkış 400 yerine 303 dönüyordu: PHP'de `Location` başlığı durum kodunu 302/303'e çeviriyor.
+  Hata panelin çıkışında da vardı (kod ortaklaştırılırken taşınmıştı); yönlendirme kaldırıldı.
+- Çerez yolu testi `/portal` gördü: curl, çerez dosyasına yazarken sondaki `/`yi siliyor. Sunucu doğru
+  (`/portal/`) gönderiyordu; test `Set-Cookie` başlığına bakacak şekilde düzeltildi.
+
+**Olası sorular**
+- *Admin'in oturum kimliğini portal çerezine yazarsam ne olur?* — Guard oturumdaki `realm`'in `portal`
+  olmadığını görür, isteği reddeder ve o oturumu yok eder; admin de tekrar giriş yapmak zorunda kalır.
+- *IDOR'u nasıl önlediniz ve nasıl test ettiniz?* — Her sorgu `id` + oturumdaki `user_id` ile; ID istemciden
+  gelse de sahiplik SQL'de. İki gerçek hesapla curl testi: B, A'nın ticket'ını göremiyor/mesaj ekleyemiyor,
+  404 gövdesi olmayan ticket'ınkiyle birebir aynı, denemeler denetim kaydında.
+- *Uzun metni neden kesmiyorsunuz?* — Kullanıcının yazdığı habersizce değişmesin; 422 ile açık hata daha
+  dürüst. Ayrıca DB tipleri son savunma hattı, PHP sınırı asıl kontrol.
+
