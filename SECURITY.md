@@ -186,6 +186,15 @@ Sunucuda üretilen sayfalar (JS yok), portalla ortak `h()` ve CSRF kontrolü.
   denetim kaydı olmayan durum değişikliği kendisi bir alarm işaretidir. Daha sıkı seçenek (trigger ile
   geçişleri DB'de zorlamak / durum geçmişi tablosu) bu lab için ertelendi.
 
+### Bulgu: personel giriş adı portala sızıyordu
+- İlk sürümde portal, personel cevabını "IT Support (admin)" olarak gösteriyordu: panel giriş kullanıcı adı
+  her çalışana açıktı. Kullanıcı adı gizli bilgi değildir ama kaba kuvvet saldırısında yarısı bilinen hedef
+  demektir (özellikle `admin` gibi yetkili bir hesap).
+- Düzeltme iki katmanlı: portal sadece "IT Support" yazar **ve** `sc_ticket_messages(..., staffNames: false)`
+  personel mesajlarında `username`'i SQL'de NULL döner. Ad portal şablonuna hiç ulaşmaz; ileride biri şablonu
+  değiştirse de sızmaz. Panel (`/tickets/`) adları görmeye devam eder (`true`).
+- Test: operator cevabından sonra portal HTML'inde operator, viewer ve admin adları aranır (kelime olarak).
+
 ### Girdi doğrulama
 - Filtre ve `status`/`action`: beyaz liste; **dizi ya da liste dışı değer 422** (3B dersi: geçersiz tip
   sessizce "filtre yok"a ya da varsayılana düşmez). Boş filtre = filtre yok.
@@ -195,7 +204,7 @@ Sunucuda üretilen sayfalar (JS yok), portalla ortak `h()` ve CSRF kontrolü.
 - `UPDATE ... WHERE id = ? AND status = <okunan>`: iki personel aynı anda değiştirirse ikincisi 409 alır
   (kayıp güncelleme yok).
 - Her yazma tek transaction: veri + denetim kaydı (`TICKET_STAFF_REPLY`, `TICKET_STATUS_CHANGED`) birlikte.
-- Doğrulama: `tests/portal/security_test.sh` bölüm 0 + 11 (toplam 136 kontrol). Hesaplardan birinin girişi
+- Doğrulama: `tests/portal/security_test.sh` bölüm 0 + 11 (toplam 140 kontrol). Hesaplardan birinin girişi
   başarısızsa test başta durur (zincirleme FAIL yerine).
 
 ## Süreç izolasyonu (Aşama 2A)

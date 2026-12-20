@@ -400,7 +400,7 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - Panel girişi admin/operator/viewer'a açıldı; operator ve viewer **sadece** `/tickets/`'i görür, viewer
   yazamaz. Kontrol sunucuda (guard), arayüzde gizleme sadece kolaylık.
 - Migration 004: `www-data`'ya `tickets` üzerinde sadece `UPDATE (status)`. `create-admin.sh --role`.
-- `security_test.sh` bölüm 0 + 11: 136/136.
+- `security_test.sh` bölüm 0 + 11: 140/140.
 
 **Neden**
 - En az yetki hem kullanıcıda hem veritabanında: helpdesk personelinin sistem paneline, panelin de talep
@@ -415,6 +415,9 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - İlk test 49 FAIL: operator hesabı oluşturulmamıştı, her istek login'e (302) düşüyordu. Kod hatası değil,
   test tasarımı sorunu: artık tüm hesap girişleri başta doğrulanıyor, biri başarısızsa test anlaşılır bir
   mesajla duruyor.
+- İnceleme bulgusu: portal personel cevabını "IT Support (admin)" gösteriyordu, yani panel giriş adı
+  çalışanlara sızıyordu (kaba kuvvet için hazır hedef). Portal artık sadece "IT Support" yazıyor; ad sorguda
+  da NULL'lanıyor, şablona hiç gelmiyor. Test, portal HTML'inde personel adlarının olmadığını kontrol ediyor.
 - Portal girişleri bilinçli olarak başa alınmadı: gecikme testi portal nginx kovasını kullanıyor, önüne iki
   giriş eklemek PHP 429'u yerine nginx 429'unu tetikleyebilirdi.
 
@@ -424,6 +427,9 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - *Panel ele geçirilirse UPDATE yetkisiyle ne yapılabilir?* — Sadece durum değiştirilebilir; metin, sahip
   silinemez/değiştirilemez. Meşru her değişiklik denetim kaydında; www-data o kayıtları silemediği için
   kaydı olmayan bir durum değişikliği tespit edilebilir.
+- *Kullanıcı adı gizli değil ki, neden sakladınız?* — Tek başına sır değil ama saldırganın işinin yarısı;
+  çalışanın personel hesabının adını bilmesine gerek yok. "Gerek yoksa gösterme" (veri minimizasyonu), ve bunu
+  şablonda değil sorguda yaptık ki tek bir şablon hatası sızıntıya dönüşmesin.
 - *İki personel aynı talebi aynı anda güncellerse?* — UPDATE okunan eski durumu da koşul alır; ikincisi
   satır bulamaz ve 409 "başkası değiştirdi" alır, sessizce üzerine yazmaz.
 

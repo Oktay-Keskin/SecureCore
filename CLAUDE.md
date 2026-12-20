@@ -45,7 +45,7 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   durum geçişleri; izinsiz geçiş 409, `closed` son durum). Panel realm'i admin/operator/viewer
   (`SC_REALM_ROLES`, giriş+guard ortak); operator/viewer sadece `/tickets/` (dashboard/API 403, oturum
   korunur, `ACCESS_DENIED_ROLE`); POST sadece admin/operator. Migration 004: sadece `UPDATE (status)`
-  (`updated_at` otomatik). `create-admin.sh --role`. Test `security_test.sh <A> <B> <admin> <oper> <viewer>` 136/136.
+  (`updated_at` otomatik). `create-admin.sh --role`. Test `security_test.sh <A> <B> <admin> <oper> <viewer>` 140/140 (personel adı portala sızmıyor).
 - **Sıradaki: 3C-2** (portal helpdesk sohbeti: KB içeriği + FULLTEXT + Ollama, model çıktısı güvenilmez,
   prompt injection testleri, sohbetten ticket; plan dosyasına bakılır; başlamadan kullanıcı onayı).
 - **Aşama 4 notu:** sürüm metni tutarsız — giriş sayfalarında "SecureCore V3.0", panelde "Version 1.1".

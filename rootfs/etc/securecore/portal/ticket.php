@@ -65,6 +65,7 @@ try {
     exit;
 }
 
+// Personel her zaman sadece "IT Support": panel giriş adı çalışanlara gösterilmez (sorgu da NULL döner).
 $senderLabels = ['user' => 'You', 'bot' => 'Help Desk Assistant', 'staff' => 'IT Support'];
 
 sc_portal_header('Ticket #' . $ticketId);
@@ -88,7 +89,7 @@ sc_portal_alert($error);
     <?php foreach ($messages as $m): ?>
         <li class="msg <?= h($m['sender']) ?>">
             <div class="msg-head">
-                <strong><?= h($m['sender'] === 'staff' ? ('IT Support (' . ($m['username'] ?? '') . ')') : ($senderLabels[$m['sender']] ?? $m['sender'])) ?></strong>
+                <strong><?= h($senderLabels[$m['sender']] ?? $m['sender']) ?></strong>
                 <span class="muted"><?= h($m['created_at']) ?></span>
             </div>
             <div class="msg-body"><?= h($m['body']) ?></div>

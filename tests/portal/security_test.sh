@@ -221,7 +221,12 @@ if [[ -n $OPER ]]; then
     expect "action dizi → 422"             "$(c "$JO" "$T" --data-urlencode "csrf=$TO" -d 'action[]=reply' -d body=x)" 422
     expect "olmayan ticket'a cevap → 404"  "$(c "$JO" "$BASE/tickets/ticket.php?id=4000000000" --data-urlencode "csrf=$TO" -d action=reply -d body=x)" 404
     expect "A portalda kendi ticket'ı → 200" "$(c "$JA" "$BASE/portal/ticket.php?id=$TID")" 200
-    grep -q "IT Support ($OPER)" "$WORK/body" && ok "  cevap 'IT Support ($OPER)' olarak görünüyor" || bad "  personel cevabı" "portalda yok"
+    grep -q '<strong>IT Support</strong>' "$WORK/body" && ok "  cevap 'IT Support' olarak görünüyor" || bad "  personel cevabı" "portalda yok"
+    # Bulgu (3C-1): panel giriş adı portala sızmamalı (kaba kuvvet hedefi). Admin adı da aranır.
+    for n in "$OPER" "$VIEW" ${ADMIN:+"$ADMIN"}; do
+        grep -qiwF -- "$n" "$WORK/body" && bad "  portal HTML'inde personel kullanıcı adı '$n'" "sızıntı" \
+            || ok "  portal HTML'inde personel kullanıcı adı '$n' yok"
+    done
     grep -q 'staff-reply-ok &lt;script&gt;' "$WORK/body" && ok "  cevaptaki XSS portalda kaçışlanmış" || bad "  cevap kaçışı" "bulunamadı"
 
     # Viewer: sadece okur. Form yok; elle POST → 403 ve hiçbir şey değişmez.

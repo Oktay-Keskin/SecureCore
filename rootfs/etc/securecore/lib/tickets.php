@@ -104,16 +104,21 @@ function sc_ticket_for_user(PDO $pdo, int $ticketId, int $userId): ?array {
     return $stmt->fetch() ?: null;
 }
 
-/** Bir ticket'ın mesajları. Çağıran, ticket'ın sahipliğini sc_ticket_for_user ile doğrulamış olmalı. */
-function sc_ticket_messages(PDO $pdo, int $ticketId): array {
+/**
+ * Bir ticket'ın mesajları. Çağıran, ticket'ın erişimini doğrulamış olmalı (portal: sc_ticket_for_user).
+ * $staffNames=false (portal): personel mesajlarında kullanıcı adı SQL'de NULL'lanır → panel giriş adı
+ * çalışana hiç ulaşmaz (kaba kuvvet için hedef listesi olmasın). Sadece panel true geçer.
+ */
+function sc_ticket_messages(PDO $pdo, int $ticketId, bool $staffNames = false): array {
     $stmt = $pdo->prepare("
-        SELECT m.sender, m.body, m.created_at, u.username
+        SELECT m.sender, m.body, m.created_at,
+               CASE WHEN m.sender = 'staff' AND ? = 0 THEN NULL ELSE u.username END AS username
         FROM ticket_messages m
         LEFT JOIN users u ON u.id = m.user_id
         WHERE m.ticket_id = ?
         ORDER BY m.id
     ");
-    $stmt->execute([$ticketId]);
+    $stmt->execute([$staffNames ? 1 : 0, $ticketId]);
     return $stmt->fetchAll();
 }
 

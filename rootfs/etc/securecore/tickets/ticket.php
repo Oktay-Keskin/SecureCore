@@ -62,7 +62,7 @@ try {
     if ($ticket === null) {
         sc_staff_not_found();
     }
-    $messages = sc_ticket_messages($pdo, $ticketId);
+    $messages = sc_ticket_messages($pdo, $ticketId, true);   // personel adları sadece panelde
 } catch (Throwable $e) {
     sc_staff_unavailable($e);
 }
