@@ -30,7 +30,7 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   (kalan sadece 22/tcp v4+v6); VirtualBox NAT'tan `9090→9090` ve `8080→80` silindi (tek kural 2222→22).
   Test: önce 9091 tüneli, drop-in sonrası tünel girişi OK + NAT yolu RESET, sonra kalıcı `-L 9090`.
   Önceki siyah Cockpit sayfası tarayıcı kaynaklıydı (eski sekme, `ERR_CERT_AUTHORITY_INVALID`).
-- **3A tamamlandı** (2026-12-20, repoda; `helpdesk.ini` için `install.sh` bekliyor): Ollama 0.40.25 CPU-only
+- **3A tamamlandı** (2026-12-20, uygulandı + push): Ollama 0.40.25 CPU-only
   (`deploy/install-ollama.sh`, SHA256 sabit), `ollama.service` 127.0.0.1:11434, `IPAddressDeny=any` +
   `OLLAMA_NO_CLOUD=1`. Model `qwen2.5:1.5b` geçici runtime izniyle çekildi, negatif test OK. Ölçüm
   (`tests/helpdesk/bench.py`, `docs/asama3a-ollama-olcumler.md`): 2.4 sn soğuk yükleme, ~11 t/s, ~1.2 GB.
