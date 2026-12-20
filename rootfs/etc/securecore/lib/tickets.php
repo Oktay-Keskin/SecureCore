@@ -20,6 +20,22 @@ const SC_TICKET_SUBJECT_MAX  = 200;
 const SC_TICKET_BODY_MAX     = 4000;
 const SC_TICKET_RATE_MAX     = 5;     // bir çalışan ...
 const SC_TICKET_RATE_WINDOW  = 10;    // ... bu kadar dakikada en fazla bu kadar ticket açar
+const SC_TICKET_STATUSES     = ['open', 'in_progress', 'resolved', 'closed'];
+
+/**
+ * İzin verilen durum geçişleri (personel). closed son durumdur; listede olmayan her geçiş
+ * (aynı duruma "geçiş" dahil) 409. resolved → in_progress = yeniden açma.
+ */
+const SC_TICKET_TRANSITIONS = [
+    'open'        => ['in_progress', 'resolved'],
+    'in_progress' => ['resolved'],
+    'resolved'    => ['in_progress', 'closed'],
+    'closed'      => [],
+];
+
+/** /tickets/ rolleri: görüntüleme ve yazma (cevap + durum). Sunucu tarafında guard ile uygulanır. */
+const SC_TICKET_VIEW_ROLES  = ['admin', 'operator', 'viewer'];
+const SC_TICKET_WRITE_ROLES = ['admin', 'operator'];
 
 /** Kullanıcıya gösterilebilir doğrulama hatası (HTTP kodu ile). */
 final class ScTicketError extends RuntimeException {
@@ -170,6 +186,117 @@ function sc_ticket_add_message(PDO $pdo, int $ticketId, int $userId, mixed $rawB
             INSERT INTO ticket_messages (ticket_id, sender, user_id, body) VALUES (?, 'user', ?, ?)
         ")->execute([$ticketId, $userId, $body]);
         sc_audit($pdo, 'TICKET_MESSAGE_ADDED', $userId, "Message added to ticket #{$ticketId}");
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Personel tarafı (panel /tickets/, Aşama 3C-1). Yetki (rol) kontrolü çağıran sayfada guard ile
+ * yapılır; bu fonksiyonlar tüm ticket'lara erişir. Yazma işlemleri tek transaction + denetim kaydı.
+ * ------------------------------------------------------------------------------------------- */
+
+/**
+ * Liste filtresi: yok/boş → null (filtre yok); beyaz listede → değer; dizi ya da liste dışı → 422
+ * (3B dersi: geçersiz tip sessizce "filtre yok"a düşmez).
+ */
+function sc_ticket_filter(mixed $raw, array $allowed, string $field): ?string {
+    if ($raw === null || $raw === '') {
+        return null;
+    }
+    return sc_ticket_enum($raw, $allowed, $field);
+}
+
+/** Tüm ticket'lar (filtreli), son etkinliğe göre. */
+function sc_tickets_staff_list(PDO $pdo, ?string $status, ?string $priority): array {
+    $where = [];
+    $args  = [];
+    if ($status !== null)   { $where[] = 't.status = ?';   $args[] = $status; }
+    if ($priority !== null) { $where[] = 't.priority = ?'; $args[] = $priority; }
+
+    $stmt = $pdo->prepare("
+        SELECT t.id, t.subject, t.category, t.priority, t.status, t.created_at, t.updated_at,
+               u.username, d.name AS department,
+               MAX(m.created_at) AS last_activity, COUNT(m.id) AS message_count
+        FROM tickets t
+        JOIN users u            ON u.id = t.user_id
+        LEFT JOIN departments d ON d.id = t.department_id
+        LEFT JOIN ticket_messages m ON m.ticket_id = t.id
+        " . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . "
+        GROUP BY t.id
+        ORDER BY last_activity DESC, t.id DESC
+        LIMIT 200
+    ");
+    $stmt->execute($args);
+    return $stmt->fetchAll();
+}
+
+/** Tek ticket (herhangi bir kullanıcının) — sadece personel sayfaları için. Yoksa null. */
+function sc_ticket_staff_get(PDO $pdo, int $ticketId): ?array {
+    $stmt = $pdo->prepare("
+        SELECT t.id, t.subject, t.category, t.priority, t.status, t.created_at, t.updated_at,
+               u.username, d.name AS department
+        FROM tickets t
+        JOIN users u            ON u.id = t.user_id
+        LEFT JOIN departments d ON d.id = t.department_id
+        WHERE t.id = ?
+    ");
+    $stmt->execute([$ticketId]);
+    return $stmt->fetch() ?: null;
+}
+
+/** Personel cevabı (sender=staff). Kapalı ticket'a cevap yazılmaz (409). */
+function sc_ticket_staff_reply(PDO $pdo, int $ticketId, int $staffId, mixed $rawBody): void {
+    $body = sc_ticket_text($rawBody, 'Reply', 1, SC_TICKET_BODY_MAX, true);
+
+    $ticket = sc_ticket_staff_get($pdo, $ticketId);
+    if ($ticket === null) {
+        throw new ScTicketError('Ticket not found.', 404);
+    }
+    if ($ticket['status'] === 'closed') {
+        throw new ScTicketError('This ticket is closed; replies are not allowed.', 409);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare("
+            INSERT INTO ticket_messages (ticket_id, sender, user_id, body) VALUES (?, 'staff', ?, ?)
+        ")->execute([$ticketId, $staffId, $body]);
+        sc_audit($pdo, 'TICKET_STAFF_REPLY', $staffId, "Staff reply added to ticket #{$ticketId}");
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * Durum değişikliği: enum (422) → geçiş tablosu (409) → koşullu UPDATE.
+ * "WHERE id = ? AND status = <okunan>": iki personel aynı anda değiştirirse ikincisi eski duruma
+ * göre karar vermiş olur; satır etkilenmez → 409 (sessizce ezmek yerine).
+ */
+function sc_ticket_set_status(PDO $pdo, int $ticketId, int $staffId, mixed $rawStatus): void {
+    $new = sc_ticket_enum($rawStatus, SC_TICKET_STATUSES, 'status');
+
+    $ticket = sc_ticket_staff_get($pdo, $ticketId);
+    if ($ticket === null) {
+        throw new ScTicketError('Ticket not found.', 404);
+    }
+    $old = $ticket['status'];
+    if (!in_array($new, SC_TICKET_TRANSITIONS[$old] ?? [], true)) {
+        throw new ScTicketError("Status change {$old} → {$new} is not allowed.", 409);
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare("UPDATE tickets SET status = ? WHERE id = ? AND status = ?");
+        $stmt->execute([$new, $ticketId, $old]);
+        if ($stmt->rowCount() !== 1) {
+            throw new ScTicketError('The ticket was changed by someone else. Reload and try again.', 409);
+        }
+        sc_audit($pdo, 'TICKET_STATUS_CHANGED', $staffId, "Ticket #{$ticketId} status {$old} -> {$new}");
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
