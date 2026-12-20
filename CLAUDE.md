@@ -12,11 +12,19 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
 
 ## Güncel durum
 - Aşama 0, 1A, 1B, 1C: tamamlandı, sisteme uygulandı, push edildi.
-- Aşama 2 alt bölümleri: **2A** collector sandbox + DB yedeği + PHP-FPM havuzu (repoda, kurulum/test
-  bekliyor) → **2B** fail2ban → **2C** SSH sertleştirme → **2D** Cockpit'i tünele taşıma.
+- **2A tamamlandı** (2026-12-20, uygulandı + push): collector sandbox (`systemd-analyze security` 9.6 → 2.3),
+  günlük DB yedeği (geri yükleme testi başarılı), SecureCore'a özel PHP-FPM havuzu, servis durumları
+  collector'dan (`exec` kapalı). Panel: 302/200/401, 9/9 servis.
+- **Sıradaki: 2B fail2ban** → 2C SSH sertleştirme → 2D Cockpit'i tünele taşıma.
   2B/2C/2D'de ignoreip, SSH ve Cockpit/UFW değişiklikleri uygulamadan önce kullanıcı onayı alınır.
-- 2A kuruldu; collector/yedek/geri yükleme testleri geçti. Panel çökmesi (havuz bazlı `disable_functions`
-  + paylaşımlı opcache) düzeltildi, düzeltmenin kurulumu bekleniyor. Sıradaki: 2B.
+
+**Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
+master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
+tablosunu değiştirir. Kod bir havuzda derlenip diğerinde çalışınca yanlış dahili fonksiyon çağrılır
+(`session_status()` → `sodium_…` ArgumentCountError, panel çöktü). Fonksiyon tablosunu etkileyen
+ayarlar FPM genelinde (`conf.d/99-securecore.ini`) verilir; değişiklikten sonra php8.5-fpm **restart**
+(opcache kesin temizlensin). Bu tür hatalar tek havuzda değil, gerçek FPM soketi üzerinden ve
+havuzlar arası sırayla test edilir (`cgi-fcgi`, scratch FPM master).
 
 ## Ortam
 - Ubuntu Server VM (VirtualBox), 2 vCPU, 5.3 GB RAM, GPU yok. Hostname: `secorecore-srv01`.
