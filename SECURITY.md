@@ -193,6 +193,45 @@ paket güncellemesi dokunmaz). Tek etkin jail: `sshd`.
 - Gerçek ortamda (istemci IP'si korunuyorsa) PHP'nin başarısız girişleri syslog'a yazması ve
   bunu okuyan bir jail anlamlı olur.
 
+### Bulgu: `::ffff:10.0.2.2` loglarda görünüyor. ignoreip'e eklenmeli mi?
+- Bu satırlar sshd'den değil, **Cockpit**'ten (`cockpit-session ... rhost=::ffff:10.0.2.2`) geliyor.
+  Cockpit `[::]:9090`'da dinlediği için IPv4 bağlantısı IPv4-mapped IPv6 adresi olarak görünüyor.
+- fail2ban 1.1.0 `IPAddr`, `::ffff:0:0/96` aralığındaki adresi IPv4'e çeviriyor (`ipdns.py`).
+  Bunu fail2ban'ın kendi `Filter.inIgnoreIPList()` fonksiyonuyla test ettik:
+  `::ffff:10.0.2.2` → `10.0.2.2`, ignored=True. `::ffff:10.0.2.3` ise ignored=False, yani eşleşme
+  tam adres üzerinden yapılıyor, gevşek değil. Bu yüzden ignoreip'e **ek girdi koymadık**.
+  Gereksiz girdi, çalışmayan bir şeyi "düzeltiyormuş" gibi görünürdü.
+
+## SSH (Aşama 1A + 2C)
+Ayar: `/etc/ssh/sshd_config.d/00-securecore.conf`. sshd'de bir ayarın **ilk okunan değeri** geçerlidir.
+`00-` öneki dosyayı `50-cloud-init.conf`'tan ve ana `sshd_config` gövdesinden önce okutur. Örneğin
+ana dosyadaki `X11Forwarding yes` satırı bizim `no` değerimizle geçersiz kalır (`sshd -T` ile doğrulandı).
+
+| Ayar | Neden |
+|---|---|
+| `PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `AuthenticationMethods publickey` | Sadece anahtar. Şifre denemesi kaba kuvvet saldırısını işe yaramaz hale getirir. `AuthenticationMethods` başka bir yöntemin yanlışlıkla açılmasına karşı ikinci kilit |
+| `PermitRootLogin no` | root doğrudan giremez. Yönetim `istadmin` + `sudo` ile yapılır (iz bırakır) |
+| `AllowUsers istadmin` | Varsayılan olarak reddet. Departman simülasyon hesapları (`ituser` vb.) yanlışlıkla anahtar alsa bile SSH ile giremez |
+| `MaxAuthTries 4`, `LoginGraceTime 30` | Bağlantı başına deneme ve süre sınırı. 3 değil 4: istemcinin sunduğu her açık anahtar bir deneme sayılır, istemcide birden çok anahtar varsa meşru giriş kilitlenebilir |
+| `AllowTcpForwarding local` | Panel tüneli (`-L`) ve 2D'deki Cockpit tüneli çalışır. Ters tünel (`-R`) ile sunucudan dışarı kanal açılamaz |
+| `AllowAgentForwarding no`, `X11Forwarding no` | Kullanılmıyor. Ajan yönlendirme, sunucu ele geçirilirse istemcinin anahtarlarını kullandırır. GitHub push sunucunun kendi anahtarıyla yapılır |
+| `ClientAliveInterval 300` × `ClientAliveCountMax 3` | Kopmuş (yanıtsız) bağlantılar 15 dakikada temizlenir. Canlı ama boşta duran oturum kapanmaz |
+| `LogLevel VERBOSE` | Her girişte kullanılan anahtarın parmak izi loglanır: "kim girdi" sorusuna hesap değil anahtar düzeyinde yanıt |
+
+**Bilinçli olarak dokunulmayanlar**
+- `Port`, `ListenAddress`: NAT `host:2222 → 22` tek yönetim kanalı. Port değiştirmek
+  (security through obscurity) burada kilitlenme riski getirir, karşılığında gerçek bir kazanç yok.
+- Şifreleme algoritmaları (`KexAlgorithms`, `Ciphers`, `MACs`): OpenSSH 10.2 varsayılanları modern
+  (öncelik kuantuma dayanıklı `mlkem768x25519-sha256`'da, CBC yok, DSA tamamen kaldırılmış). Elle
+  yazılan bir liste zamanla eskir ve Windows istemcisiyle uyumsuzluk riski taşır. Paket
+  güncellemeleriyle gelen varsayılanları izlemek daha güvenli.
+
+**Uygulama yöntemi (dışarıda kalmamak için):** `install.sh` dosyayı kurar ve `sshd -t` çalıştırır
+(başarısızsa geri alır), ama sshd'yi **asla** reload veya restart etmez. Admin önce elle `sshd -t`,
+sonra `systemctl reload ssh` çalıştırır. Reload mevcut oturumları düşürmez. Eski oturum açıkken
+yeni pencereden hem normal hem `-L` tünelli bağlantı test edildi. Geri alma için önceki dosyanın
+yedeği hazır tutuldu.
+
 ## Dağıtım (deploy)
 - Sistem dosyaları sadece repodan, `deploy/install.sh` ile kurulur; her dosyanın sahibi/izni
   `deploy/manifest`'te tanımlıdır (izinler de kod incelemesinden geçer).

@@ -20,8 +20,13 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   Ubuntu varsayılanı `_COMM=sshd-session`'ı kaçırıyordu → journalmatch'e eklendi. Web login jail'i
   bilinçli olarak YOK (hep 127.0.0.1, bkz. SECURITY.md). Test: 192.0.2.10 ban/unban, host'tan hatalı
   SSH → "Ignore 10.0.2.2 by ip", UFW etkilenmedi. Panel: 10 servis (fail2ban eklendi).
-- **Sıradaki: 2C SSH sertleştirme** → 2D Cockpit'i tünele taşıma.
-  2C/2D'de SSH ve Cockpit/UFW değişiklikleri uygulamadan önce kullanıcı onayı alınır.
+- **2C tamamlandı** (2026-12-20, uygulandı + push): `00-securecore.conf` → `AllowUsers istadmin`,
+  `AuthenticationMethods publickey`, `MaxAuthTries 4`, `LoginGraceTime 30`, `AllowTcpForwarding local`,
+  ajan/X11 kapalı, `ClientAlive 300×3`, `LogLevel VERBOSE`. Port/ListenAddress/kripto varsayılan.
+  `sshd -t` → reload → yeni pencereden normal + `-L` tünel testi başarılı. `::ffff:10.0.2.2` loglarda
+  Cockpit'ten geliyor; fail2ban bunu 10.0.2.2'ye çeviriyor (test edildi) → ignoreip'e ek gerekmedi.
+- **Sıradaki: 2D Cockpit'i tünele taşıma** (Cockpit/UFW/NAT değişiklikleri uygulamadan önce kullanıcı onayı alınır).
+  Not: `AllowTcpForwarding local` → Cockpit tüneli `-L` ile kurulmalı.
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
