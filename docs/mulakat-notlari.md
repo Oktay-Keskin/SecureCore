@@ -315,3 +315,19 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - *Bu değişikliği kendinizi kilitlemeden nasıl yaptınız?* — Önce tüneli mevcut haliyle test ettim, sonra
   sadece Cockpit'in adresini değiştirdim (SSH'a dokunmadan), tünelle tekrar test ettim; geri alma komutu
   hazırdı. Ağ/NAT kurallarını en son, çalışan alternatif doğrulandıktan sonra sildim.
+
+## Aşama 3A — Yerel LLM (Ollama, CPU-only) *(devam ediyor)*
+
+**Sorun → çözüm**
+- **VM donması (soft lockup).** Model indirilirken VM dondu; `journalctl -k`'da `watchdog: BUG: soft lockup`
+  (52 s, 63 s, 1201 s). Neden Linux'ta değil host'taydı: Windows'ta VBS (System Guard Secure Launch +
+  Windows Hello Enhanced Sign-in Security) açıktı; hipervizörü Windows tuttuğu için VirtualBox AMD-V'yi
+  doğrudan kullanamayıp NEM/Hyper-V arka ucuna düşmüştü (VM log'unda "NEM" / yeşil kaplumbağa simgesi).
+  Bu modda vCPU'lar uzun süre planlanmıyor, misafir çekirdek bunu lockup olarak görüyor. VBS kapatıldı,
+  VirtualBox tekrar AMD-V ile çalışıyor. İndirme %37'de kesildiği için baştan alındı; reboot runtime
+  drop-in'i (geçici ağ izni) zaten sildi — `--runtime` seçilmesinin amacı da buydu.
+
+**Olası sorular**
+- *Soft lockup görünce ilk neye baktınız?* — Hangi süreç olduğuna değil, sürelerin anormalliğine (20 dk):
+  bu kadar uzun süre CPU'nun hiç verilmemesi misafir içi bir döngüden çok sanallaştırma katmanını gösterir.
+  VirtualBox log'unda yürütme motorunu (AMD-V mi NEM mi) kontrol ettim.

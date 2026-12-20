@@ -42,6 +42,9 @@ havuzlar arası sırayla test edilir (`cgi-fcgi`, scratch FPM master).
 
 ## Ortam
 - Ubuntu Server VM (VirtualBox), 2 vCPU, 5.3 GB RAM, GPU yok. Hostname: `secorecore-srv01`.
+- **Host gereksinimi:** Windows'ta VBS/Hyper-V kapalı olmalı (System Guard Secure Launch, Windows Hello ESS,
+  Memory Integrity). Açıksa VirtualBox AMD-V yerine NEM'e düşer → yük altında `soft lockup`/donma (3A'da yaşandı).
+  Kontrol: VM log'unda `NEM` geçmemeli / durum çubuğunda yeşil kaplumbağa olmamalı.
 - nginx (HTTPS, sadece `127.0.0.1:443`; port 80 dinlenmez, default site kapalı) → PHP 8.5-FPM, SecureCore'a özel havuz (`/run/php/php8.5-fpm-securecore.sock`, `www-data`;
   `open_basedir`, `allow_url_fopen=Off`; `exec` ailesi FPM genelinde `conf.d/99-securecore.ini` ile kapalı —
   havuz bazlı `disable_functions` KULLANILMAZ: paylaşımlı opcache yanlış fonksiyon çağırır, bkz. SECURITY.md)
