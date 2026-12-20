@@ -23,6 +23,11 @@ Environment=OLLAMA_MAX_LOADED_MODELS=1
 Environment=OLLAMA_CONTEXT_LENGTH=4096
 # Son istekten 30 dk sonra model RAM'den atılır (soğuk başlangıç ↔ boşta RAM ödünleşimi).
 Environment=OLLAMA_KEEP_ALIVE=30m
+# Bulut özellikleri (uzak çıkarım, web araması, ollama.com model listesi) kapalı. Asıl engel
+# aşağıdaki IPAddressDeny; bu ikinci katman (uygulama hiç denemesin, log kirlenmesin).
+Environment=OLLAMA_NO_CLOUD=1
+# GPU yok, Vulkan kütüphaneleri de kurulmadı (install-ollama.sh CPU-only).
+Environment=OLLAMA_VULKAN=0
 
 # --- Kaynak sınırları ----------------------------------------------------------------------
 # Model ne yaparsa yapsın panel, DB ve sshd ayakta kalsın: RAM tavanı + en fazla 1.5 çekirdek.
