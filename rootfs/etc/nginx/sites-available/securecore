@@ -97,6 +97,28 @@ server {
         fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
+    # --- Destek Talepleri (Aşama 3C-1): panel oturumu (admin/operator/viewer). Kod web kökü
+    #     dışında (/etc/securecore/tickets/); rol kontrolü PHP'de (POST sadece admin/operator).
+    location = /tickets {
+        return 301 /tickets/;
+    }
+
+    location = /tickets/ {
+        limit_except GET { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/tickets/index.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
+    }
+
+    location = /tickets/ticket.php {
+        limit_except GET POST { deny all; }
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/tickets/ticket.php;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
+    }
+
     # --- Çalışan portalı (Aşama 3B). Kod web kökü dışında (/etc/securecore/portal/); ayrı oturum
     #     çerezi (SECUREPORTALSESSID, path=/portal/). Sadece burada listelenen yollar servis edilir.
     location = /portal {

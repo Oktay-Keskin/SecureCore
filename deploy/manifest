@@ -47,6 +47,11 @@ f /etc/securecore/lib/services.php                       root  www-data 0640 non
 f /etc/securecore/lib/identity.php                       root  www-data 0640 none
 f /etc/securecore/lib/departments.php                    root  www-data 0640 none
 f /etc/securecore/lib/security.php                       root  www-data 0640 none
+# Destek Talepleri (/tickets/, Aşama 3C-1): panel oturumu, kod web kökü DIŞINDA
+d /etc/securecore/tickets                                root  www-data 0750 none
+f /etc/securecore/tickets/layout.php                     root  www-data 0640 none
+f /etc/securecore/tickets/index.php                      root  www-data 0640 none
+f /etc/securecore/tickets/ticket.php                     root  www-data 0640 none
 # Çalışan portalı (/portal/, Aşama 3B): kod web kökü DIŞINDA
 d /etc/securecore/portal                                 root  www-data 0750 none
 f /etc/securecore/portal/login.php                       root  www-data 0640 none
