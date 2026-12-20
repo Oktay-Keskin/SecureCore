@@ -1,0 +1,5 @@
+I can't connect to the VPN, I get "authentication failed". What should I do?
+I forgot my password and my account is locked. How do I get it unlocked?
+The printer has a job in the queue but nothing prints. What should I try?
+I received a suspicious email and opened the attachment. What should I do now?
+I can't access my department folder (/srv/securecore/finance), it says "permission denied". Why?

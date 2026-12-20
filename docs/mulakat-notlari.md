@@ -316,9 +316,27 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
   sadece Cockpit'in adresini değiştirdim (SSH'a dokunmadan), tünelle tekrar test ettim; geri alma komutu
   hazırdı. Ağ/NAT kurallarını en son, çalışan alternatif doğrulandıktan sonra sildim.
 
-## Aşama 3A — Yerel LLM (Ollama, CPU-only) *(devam ediyor)*
+## Aşama 3A — Yerel LLM (Ollama, CPU-only)
+
+**Ne yaptık**
+- `deploy/install-ollama.sh`: resmi `curl | sh` yerine sabit sürüm + SHA256 doğrulamalı kurulum, sadece
+  CPU kütüphaneleri. `ollama.service` repoda: `127.0.0.1:11434`, ayrı sistem kullanıcısı, sandbox,
+  `CPUQuota=150%`, `MemoryMax=2560M`, `IPAddressDeny=any` (+ `OLLAMA_NO_CLOUD=1`).
+- Model (`qwen2.5:1.5b`) sadece indirme süresince `systemctl set-property --runtime ... IPAddressDeny=`
+  ile açılan geçici izinle çekildi; sonra izin kaldırıldı, negatif test: `ollama pull` → `i/o timeout`.
+- `tests/helpdesk/bench.py` + 5 soruluk TR/EN seti ile ölçüm (`docs/asama3a-ollama-olcumler.md`):
+  soğuk yükleme 2.4 sn, ~11 token/sn, ~1.3 çekirdek, ~1.2 GB. Dil: **EN** (`helpdesk.ini`).
+
+**Neden**
+- LLM'e giden kullanıcı mesajları şirket içi bilgi içerebilir → model yerelde, ağa çıkışı çekirdek
+  düzeyinde (cgroup BPF) kapalı. Uygulama ayarı (`NO_CLOUD`) ikinci katman, tek başına güvenilmez.
+- Dil kararını tahminle değil ölçümle verdim: 1.5B model Türkçede 4/4 cevapta döngüye girdi, biri
+  Ollama'nın tekrar korumasına takılıp 500 döndü; İngilizcede 5/5 kısa ve doğru.
 
 **Sorun → çözüm**
+- Ölçümde ara sıra **HTTP 500** (`token repeat limit reached`): model döngüye girince Ollama üretimi
+  kesiyor. Script hatayı kaydedip bir kez yeniden deneyecek şekilde değiştirildi; 3C'de PHP aynı durumu
+  "talep oluşturun" önerisine düşürecek.
 - **VM donması (soft lockup).** Model indirilirken VM dondu; `journalctl -k`'da `watchdog: BUG: soft lockup`
   (52 s, 63 s, 1201 s). Neden Linux'ta değil host'taydı: Windows'ta VBS (System Guard Secure Launch +
   Windows Hello Enhanced Sign-in Security) açıktı; hipervizörü Windows tuttuğu için VirtualBox AMD-V'yi
@@ -331,3 +349,8 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - *Soft lockup görünce ilk neye baktınız?* — Hangi süreç olduğuna değil, sürelerin anormalliğine (20 dk):
   bu kadar uzun süre CPU'nun hiç verilmemesi misafir içi bir döngüden çok sanallaştırma katmanını gösterir.
   VirtualBox log'unda yürütme motorunu (AMD-V mi NEM mi) kontrol ettim.
+- *Model indirmek için ağı açtınız, bu bir açık değil mi?* — İzin `--runtime` (RAM'de, reboot'ta silinir),
+  sadece pull süresince; sonra kaldırıp dışarı çıkamadığını negatif testle doğruladım. Kalıcı ayar repoda
+  `IPAddressDeny=any` olarak kalıyor.
+- *Neden daha büyük model değil?* — 2 vCPU/5 GB RAM'de 1.5B ~11 token/sn veriyor; 3B yaklaşık yarı hız ve
+  iki kat bellek demek. Önce ölçtüm, İngilizce kalite yeterli çıktı; Türkçe gerekirse 3B ölçülecek.

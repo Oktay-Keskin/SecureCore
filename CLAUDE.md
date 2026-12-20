@@ -30,7 +30,13 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   (kalan sadece 22/tcp v4+v6); VirtualBox NAT'tan `9090→9090` ve `8080→80` silindi (tek kural 2222→22).
   Test: önce 9091 tüneli, drop-in sonrası tünel girişi OK + NAT yolu RESET, sonra kalıcı `-L 9090`.
   Önceki siyah Cockpit sayfası tarayıcı kaynaklıydı (eski sekme, `ERR_CERT_AUTHORITY_INVALID`).
-- **Sıradaki: Aşama 2 kapanış özeti / Aşama 3** (plan dosyasına bakılır; başlamadan kullanıcı onayı).
+- **3A tamamlandı** (2026-12-20, repoda; `helpdesk.ini` için `install.sh` bekliyor): Ollama 0.40.25 CPU-only
+  (`deploy/install-ollama.sh`, SHA256 sabit), `ollama.service` 127.0.0.1:11434, `IPAddressDeny=any` +
+  `OLLAMA_NO_CLOUD=1`. Model `qwen2.5:1.5b` geçici runtime izniyle çekildi, negatif test OK. Ölçüm
+  (`tests/helpdesk/bench.py`, `docs/asama3a-ollama-olcumler.md`): 2.4 sn soğuk yükleme, ~11 t/s, ~1.2 GB.
+  TR döngüye giriyor (+ ara sıra 500 `token repeat limit reached`) → **dil EN**. Model indirme deseni:
+  `set-property --runtime ollama.service IPAddressDeny=` → pull → `/run/systemd/system.control/...` sil + daemon-reload.
+- **Sıradaki: 3B** (KB/sistem prompt'u; plan dosyasına bakılır; başlamadan kullanıcı onayı).
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -85,6 +91,7 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
 | `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
+| `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları |
 
 Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | Dosya | Görev |

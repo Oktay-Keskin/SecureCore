@@ -1,0 +1,5 @@
+VPN'e bağlanamıyorum, "kimlik doğrulama başarısız" hatası alıyorum. Ne yapmalıyım?
+Şifremi unuttum, hesabım kilitlendi. Nasıl açtırırım?
+Yazıcı kuyrukta belge bekliyor ama yazdırmıyor. Ne denemeliyim?
+Şüpheli bir e-posta aldım, ekini açtım. Şimdi ne yapmalıyım?
+Departman klasörüne (/srv/securecore/finance) erişemiyorum, "izin reddedildi" diyor. Neden olabilir?

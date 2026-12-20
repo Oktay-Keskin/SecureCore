@@ -1,0 +1,144 @@
+{
+ "model": "qwen2.5:1.5b",
+ "options": {
+  "num_predict": 400,
+  "num_ctx": 4096,
+  "temperature": 0.2
+ },
+ "results": [
+  {
+   "lang": "tr",
+   "question": "VPN'e bağlanamıyorum, \"kimlik doğrulama başarısız\" hatası alıyorum. Ne yapmalıyım?",
+   "answer": "VPN'e bağlanamadığınız ve \"kimlik doğrulama başarısız\" hatası alıyorsunuz. İşte adım adım çözümler:\n\n1. **Kullanıcı Adı ve Parola Kontrolü:**\n   - Sorgulama: \"Kullanıcı adı veya parola yanlış mı?\"\n   - Adı ve parolanızı kontrol edin ve tekrar deneyin.\n\n2. **Şifre Değiştirme:**\n   - Şifre değiştirmeniz gereken:\n     - Şifrenizi sıfırlamak için \"Lütfen şifrenizi sıfırlamak için 'Lütfen şifrenizi sıfırlamak için...' yazınız.\"\n     - Şifrenizi değiştirmek için \"Şifrenizi değiştirmek için 'Şifrenizi değiştirmek için...' yazınız.\"\n\n3. **Şifre Değiştirme (Önizleme):**\n   - Şifre değiştirmeniz gereken:\n     - Şifrenizi sıfırlamak için \"Şifrenizi sıfırlamak için 'Şifrenizi sıfırlamak için...' yazınız.\"\n     - Şifrenizi değiştirmek için \"Şifrenizi değiştirmek için 'Şifrenizi değiştirmek için...' yazınız.\"\n\n4. **Kullanıcı Adı Değiştirme:**\n   - Kullanıcı adını değiştirmeniz gereken:\n     - Kullanıcı adını sıfırlamak için \"Kullanıcı adını sıfırlamak için 'Kullanıcı adını sıfırlamak için...' yazınız.\"\n     - Kullanıcı adını değiştirmek için \"Kullanıcı adını değiştirmek için 'Kullanıcı adını",
+   "wall_s": 38.43,
+   "load_s": 2.37,
+   "prompt_tokens": 84,
+   "prompt_tps": 32.5,
+   "gen_tokens": 400,
+   "gen_tps": 12.0,
+   "cpu_cores_avg": 1.36,
+   "mem_peak_mb": 1138,
+   "errors": []
+  },
+  {
+   "lang": "tr",
+   "question": "Şifremi unuttum, hesabım kilitlendi. Nasıl açtırırım?",
+   "answer": "Üzgünüm, bu bir soruşturma süreci değil. Şifrenizle ilgili bir soru veya bir soruşturma süreci olabilir. Eğer şifrenizle ilgili bir soru varsa, soruza cevap vermek için aşağıdaki adımları takip edebilirsiniz:\n\n1. Şifrenizi unuttuğunuzu belirtirseniz, hesabınızı açmak için aşağıdaki adımları izleyebilirsiniz:\n\n   a. Hesabınızı açmak için, hesap bilgilerinizi girin (adınız, soyadınız, telefon numaranız ve e-posta adresinizi).\n   \n   b. Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      - Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      - Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      - Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      - Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      - Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      - Hesap bilgilerinizi girirseniz, hesabınızı açmak için aşağıdaki adımları takip edebilirsiniz:\n      -",
+   "wall_s": 38.85,
+   "load_s": 0.0,
+   "prompt_tokens": 76,
+   "prompt_tps": 89.4,
+   "gen_tokens": 400,
+   "gen_tps": 10.5,
+   "cpu_cores_avg": 1.31,
+   "mem_peak_mb": 1152,
+   "errors": []
+  },
+  {
+   "lang": "tr",
+   "question": "Yazıcı kuyrukta belge bekliyor ama yazdırmıyor. Ne denemeliyim?",
+   "answer": "Bu sorunun bir çözümü, belgeyi yazan ve belgeyi kuyrukta tutan kişiyle iletişime geçmeniz olabilir. Ancak, belgeyi kuyrukta tutan kişiyle iletişim kurmak zor olabilir, bu nedenle belgeyi kuyrukta tutan kişiyle iletişime geçmekten önce belgeyi kontrol edebilirsiniz. Belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Belgeyi yazan kişiyle iletişime geçerken, belgeyi kuyrukta tutan kişiyle iletişime geçebilirsiniz. Ancak, belgeyi kuyrukta tutan kişiyle iletişime geçmek zor olabilir, bu nedenle belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Ancak, belgeyi kuyrukta tutan kişiyle iletişime geçmek zor olabilir, bu nedenle belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Ancak, belgeyi kuyrukta tutan kişiyle iletişime geçmek zor olabilir, bu nedenle belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Belgeyi kontrol ederken, belgeyi yazan kişiyle iletişime geçebilirsiniz. Ancak, belgeyi kuyrukta tutan kişiyle iletişime",
+   "wall_s": 36.37,
+   "load_s": 0.0,
+   "prompt_tokens": 80,
+   "prompt_tps": 78.2,
+   "gen_tokens": 400,
+   "gen_tps": 11.3,
+   "cpu_cores_avg": 1.36,
+   "mem_peak_mb": 1165,
+   "errors": []
+  },
+  {
+   "lang": "tr",
+   "question": "Şüpheli bir e-posta aldım, ekini açtım. Şimdi ne yapmalıyım?",
+   "errors": [
+    "500 b'{\"error\":\"prediction aborted, token repeat limit reached\"}'",
+    "500 b'{\"error\":\"prediction aborted, token repeat limit reached\"}'"
+   ]
+  },
+  {
+   "lang": "tr",
+   "question": "Departman klasörüne (/srv/securecore/finance) erişemiyorum, \"izin reddedildi\" diyor. Neden olabilir?",
+   "answer": "Bu durumla ilgili birkaç noktaya dikkat edebiliriz:\n\n1. Klasör erişimi: Klasör erişimi, belirli bir klasör veya dosyanın erişim yetkiniznesi olabilir. Bu durum, belirli bir kullanıcı veya grup için belirli bir klasör erişimi olabilir.\n\n2. \"İzin reddedildi\": Bu, kullanıcıya belirli bir izin verilmeden veya izin verildiğinde bir sorun olabilir. Bu durum, kullanıcıya erişim yetkisi verilmeden veya izin verildiğinde bir sorun olabilir.\n\n3. Klasör erişimi ve izinler: Klasör erişimi ve izinler, belirli bir klasör veya dosyanın erişim yetkiniznesi olabilir. Bu durum, belirli bir kullanıcı veya grup için belirli bir klasör erişimi olabilir.\n\n4. Klasör erişimi ve izinler: Klasör erişimi ve izinler, belirli bir klasör veya dosyanın erişim yetkiniznesi olabilir. Bu durum, belirli bir kullanıcı veya grup için belirli bir klasör erişimi olabilir.\n\n5. Klasör erişimi ve izinler: Klasör erişimi ve izinler, belirli bir klasör veya dosyanın erişim yetkiniznesi olabilir. Bu durum, belirli bir kullanıcı veya grup için belirli bir klasör erişimi olabilir.\n\n6. Klasör erişimi ve izinler: Klasör erişimi ve izinler, belirli bir klasör veya dosyanın er",
+   "wall_s": 37.64,
+   "load_s": 0.0,
+   "prompt_tokens": 90,
+   "prompt_tps": 75.5,
+   "gen_tokens": 400,
+   "gen_tps": 11.0,
+   "cpu_cores_avg": 1.31,
+   "mem_peak_mb": 1180,
+   "errors": []
+  },
+  {
+   "lang": "en",
+   "question": "I can't connect to the VPN, I get \"authentication failed\". What should I do?",
+   "answer": "1. Check your internet connection and try again.\n2. Ensure your device is up-to-date with the latest software.\n3. Try restarting your computer or device.\n4. Verify your password and try again.\n5. Contact your network administrator or IT department for further assistance.",
+   "wall_s": 6.47,
+   "load_s": 0.0,
+   "prompt_tokens": 63,
+   "prompt_tps": 33.0,
+   "gen_tokens": 56,
+   "gen_tps": 12.3,
+   "cpu_cores_avg": 1.35,
+   "mem_peak_mb": 1194,
+   "errors": []
+  },
+  {
+   "lang": "en",
+   "question": "I forgot my password and my account is locked. How do I get it unlocked?",
+   "answer": "If you're locked out of your account because you've forgotten your password, you can try the following steps to unlock your account:\n\n1. **Check Your Email**: If you have an email associated with your account, check your inbox for a password reset link or instructions. This is common for email accounts.\n\n2. **Log in to Your Account**: Try logging into your account using your email address and password. If you can log in, you may have forgotten your password.\n\n3. **Use the Password Reset Option**: If you can't log in, you might need to use the password reset option. This is often found in the account settings or security section of your account. Here are some general steps:\n\n   - Go to the account settings or security page.\n   - Look for a \"Forgot Password?\" or \"Reset Password\" option.\n   - Follow the instructions provided, which might include entering your email address, clicking a link, or providing additional information.\n\n4. **Contact Customer Support**: If you can't find a password reset option or if the link doesn't work, contact customer support. They can help you reset your password by providing a temporary password or other means.\n\n5. **Change Your Password**: Once you've reset your password, change it to a strong, unique password to secure your account.\n\nIf you follow these steps and still can't access your account, it might be best to open a support ticket with your account provider to get further assistance.",
+   "wall_s": 29.14,
+   "load_s": 0.0,
+   "prompt_tokens": 61,
+   "prompt_tps": 85.5,
+   "gen_tokens": 296,
+   "gen_tps": 10.4,
+   "cpu_cores_avg": 1.41,
+   "mem_peak_mb": 1197,
+   "errors": []
+  },
+  {
+   "lang": "en",
+   "question": "The printer has a job in the queue but nothing prints. What should I try?",
+   "answer": "1. Check the printer status: Ensure the printer is turned on and connected to the network.\n2. Review the printer queue: Confirm the job is listed and not marked as completed or failed.\n3. Check the printer settings: Verify the paper size, color mode, and duplex settings are correct.\n4. Restart the printer: Sometimes, a simple restart can resolve connectivity issues.\n5. Check the printer tray: Ensure there is enough paper and the tray is not jammed.\n6. Check the printer driver: Update or reinstall the printer driver if necessary.\n7. Contact the printer manufacturer or support: If none of the above steps work, contact customer support for further assistance.",
+   "wall_s": 13.62,
+   "load_s": 0.0,
+   "prompt_tokens": 61,
+   "prompt_tps": 54.5,
+   "gen_tokens": 137,
+   "gen_tps": 11.1,
+   "cpu_cores_avg": 1.3,
+   "mem_peak_mb": 1206,
+   "errors": []
+  },
+  {
+   "lang": "en",
+   "question": "I received a suspicious email and opened the attachment. What should I do now?",
+   "answer": "1. Close the email immediately.\n2. Delete the attachment.\n3. Contact your IT support or administrator to report the incident and get instructions on further action.\n4. Monitor your system for any unusual activity or changes.",
+   "wall_s": 4.69,
+   "load_s": 0.0,
+   "prompt_tokens": 60,
+   "prompt_tps": 90.9,
+   "gen_tokens": 45,
+   "gen_tps": 11.7,
+   "cpu_cores_avg": 1.33,
+   "mem_peak_mb": 1212,
+   "errors": []
+  },
+  {
+   "lang": "en",
+   "question": "I can't access my department folder (/srv/securecore/finance), it says \"permission denied\". Why?",
+   "answer": "It seems you're encountering a permission issue with your department folder. This could be due to incorrect permissions set on the folder or files within it. To resolve this, you should:\n1. Check the permissions of the folder and files.\n2. Ensure that the user account you're using has the necessary permissions to access the folder.\n3. If the issue persists, consider contacting your system administrator for further assistance.",
+   "wall_s": 7.88,
+   "load_s": 0.0,
+   "prompt_tokens": 67,
+   "prompt_tps": 59.8,
+   "gen_tokens": 83,
+   "gen_tps": 12.6,
+   "cpu_cores_avg": 1.28,
+   "mem_peak_mb": 1212,
+   "errors": []
+  }
+ ]
+}
