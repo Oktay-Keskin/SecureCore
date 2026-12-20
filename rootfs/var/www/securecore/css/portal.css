@@ -1,0 +1,99 @@
+/* SecureCore çalışan portalı (/portal/). Harici dosya: CSP 'style-src self', inline stil yok. */
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    color: #f1f5ff;
+    background: #090e1b;
+}
+
+a { color: #7dd3fc; }
+
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 28px;
+    background: #131c30;
+    border-bottom: 1px solid #ffffff20;
+}
+
+.brand { color: #f1f5ff; text-decoration: none; font-weight: bold; font-size: 18px; }
+.brand span { font-weight: normal; color: #9fb0d0; margin-left: 6px; }
+
+.who { display: flex; gap: 14px; align-items: center; color: #9fb0d0; }
+.who form { margin: 0; }
+
+.page { width: min(980px, 94%); margin: 28px auto; }
+
+.card {
+    background: #131c30;
+    border: 1px solid #ffffff20;
+    border-radius: 18px;
+    padding: 24px;
+    margin-bottom: 22px;
+}
+
+.card h2 { margin-top: 0; font-size: 20px; overflow-wrap: anywhere; }
+
+.muted, .meta { color: #9fb0d0; font-size: 14px; }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #ffffff14; }
+th { color: #9fb0d0; font-weight: normal; }
+td a { overflow-wrap: anywhere; }
+
+label { display: block; margin: 14px 0 6px; color: #c7d2e8; font-size: 14px; }
+
+input, select, textarea {
+    width: 100%;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid #ffffff26;
+    background: #0d1426;
+    color: #f1f5ff;
+    font: inherit;
+}
+
+textarea { resize: vertical; }
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+
+button {
+    margin-top: 18px;
+    padding: 11px 22px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #00c6ff, #7638fa);
+    color: #fff;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button.link {
+    margin: 0;
+    padding: 0;
+    background: none;
+    color: #7dd3fc;
+    font-weight: normal;
+    text-decoration: underline;
+}
+
+.alert { padding: 12px 16px; border-radius: 10px; margin-bottom: 18px; }
+.alert.error { background: #7f1d1d55; border: 1px solid #f8717166; }
+.alert.success { background: #14532d55; border: 1px solid #4ade8066; }
+
+.badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; background: #334155; }
+.badge.open { background: #1d4ed8; }
+.badge.in_progress { background: #a16207; }
+.badge.resolved { background: #15803d; }
+.badge.closed { background: #475569; }
+
+.thread { list-style: none; padding: 0; margin: 18px 0 0; }
+.msg { padding: 14px; border-radius: 12px; margin-bottom: 12px; background: #0d1426; border: 1px solid #ffffff14; }
+.msg.staff { border-color: #38bdf866; }
+.msg.bot { border-color: #a78bfa66; }
+.msg-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+/* Satır sonları korunur; metin HTML olarak değil düz metin olarak basılır (h()). */
+.msg-body { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -41,6 +41,7 @@ d /etc/securecore/lib                                    root  www-data 0750 non
 f /etc/securecore/lib/audit.php                          root  www-data 0640 none
 f /etc/securecore/lib/throttle.php                       root  www-data 0640 none
 f /etc/securecore/lib/login.php                          root  www-data 0640 none
+f /etc/securecore/lib/tickets.php                        root  www-data 0640 none
 f /etc/securecore/lib/system.php                         root  www-data 0640 none
 f /etc/securecore/lib/services.php                       root  www-data 0640 none
 f /etc/securecore/lib/identity.php                       root  www-data 0640 none
@@ -50,6 +51,9 @@ f /etc/securecore/lib/security.php                       root  www-data 0640 non
 d /etc/securecore/portal                                 root  www-data 0750 none
 f /etc/securecore/portal/login.php                       root  www-data 0640 none
 f /etc/securecore/portal/logout.php                      root  www-data 0640 none
+f /etc/securecore/portal/layout.php                      root  www-data 0640 none
+f /etc/securecore/portal/index.php                       root  www-data 0640 none
+f /etc/securecore/portal/ticket.php                      root  www-data 0640 none
 # İzlenen systemd birimleri: PHP (etiketler) ve toplayıcı (durumlar) için TEK liste
 f /etc/securecore/monitored-units.conf                   root  www-data 0640 none
 # AI helpdesk ayarları (model, endpoint, timeout, token sınırı)
@@ -63,6 +67,7 @@ d /var/www/securecore/errors                             root  www-data 0750 non
 f /var/www/securecore/index.html                         root  www-data 0640 none
 f /var/www/securecore/login.php                          root  www-data 0640 none
 f /var/www/securecore/css/style.css                      root  www-data 0640 none
+f /var/www/securecore/css/portal.css                     root  www-data 0640 none
 f /var/www/securecore/css/auth.css                       root  www-data 0640 none
 f /var/www/securecore/errors/429.html                    root  www-data 0640 none
 f /var/www/securecore/js/app.js                          root  www-data 0640 none
