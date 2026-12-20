@@ -11,7 +11,8 @@ const SC_SESSION_IDLE_MAX = 900;    // 15 dk hareketsizlikte biter
  * oturum vardı) login sayfası "oturumunuz sona erdi" mesajını gösterir. Mesaj metni sunucuda
  * sabittir — URL'den metin yansıtılmaz (XSS / sahte mesaj enjeksiyonu yok).
  */
-function sc_deny(bool $api, int $code = 401, bool $expired = false): never {
+function sc_deny(bool $api, int $code = 401, bool $expired = false,
+                 string $loginPath = '/login.php'): never {
     if ($api) {
         http_response_code($code);
         header('Content-Type: application/json');
@@ -21,7 +22,7 @@ function sc_deny(bool $api, int $code = 401, bool $expired = false): never {
         header('Content-Type: text/plain; charset=UTF-8');
         echo 'Service temporarily unavailable.';
     } else {
-        header('Location: /login.php' . ($expired ? '?expired=1' : ''), true, 302);
+        header('Location: ' . $loginPath . ($expired ? '?expired=1' : ''), true, 302);
     }
     exit;
 }
@@ -31,21 +32,27 @@ function sc_end_session(): void {
     session_destroy();
 }
 
-function sc_require_admin(bool $api = false): void {
-    sc_session();
+/**
+ * Ortak oturum kontrolü (panel ve portal AYNI kodu kullanır).
+ *   $realm  oturumun ait olduğu alan ('admin' | 'portal'), bkz. sc_session()
+ *   $role   bu alana girebilecek tek rol
+ */
+function sc_guard(string $realm, string $role, bool $api, string $loginPath): void {
+    sc_session($realm);
 
     $now = time();
 
     $valid =
         !empty($_SESSION['user_id']) &&
-        ($_SESSION['role'] ?? '') === 'admin' &&
+        ($_SESSION['realm'] ?? '') === $realm &&
+        ($_SESSION['role'] ?? '') === $role &&
         ($now - ($_SESSION['created_at'] ?? 0)) < SC_SESSION_MAX_AGE &&
         ($now - ($_SESSION['last_activity'] ?? 0)) < SC_SESSION_IDLE_MAX;
 
     if (!$valid) {
         $hadSession = !empty($_SESSION['user_id']);
         sc_end_session();
-        sc_deny($api, 401, $hadSession);
+        sc_deny($api, 401, $hadSession, $loginPath);
     }
 
     // Oturumdaki bilgiye körü körüne güvenme: kullanıcı bu arada pasifleştirilmiş
@@ -65,7 +72,7 @@ function sc_require_admin(bool $api = false): void {
         // Veritabanına ulaşılamıyorsa erişim VERİLMEZ (fail closed), oturum da silinmez.
         error_log('SecureCore guard error: ' . $e->getMessage());
         session_write_close();
-        sc_deny($api, 503);
+        sc_deny($api, 503, false, $loginPath);
     }
 
     // Şifre bu oturum açıldıktan SONRA değiştiyse (örn. ele geçirilme şüphesiyle sıfırlandıysa)
@@ -76,24 +83,35 @@ function sc_require_admin(bool $api = false): void {
     $revokeReason = match (true) {
         !$row                              => 'account removed',
         (int) $row['is_active'] !== 1      => 'account inactive',
-        $row['role_name'] !== 'admin'      => 'no longer admin',
+        $row['role_name'] !== $role        => "role is no longer {$role}",
         $passwordChangedAfterLogin         => 'password changed after login',
         default                            => null,
     };
 
     if ($revokeReason !== null) {
         try {
-            sc_audit($pdo, 'SESSION_REVOKED', $row ? (int) $_SESSION['user_id'] : null,
+            sc_audit($pdo, $realm === 'portal' ? 'PORTAL_SESSION_REVOKED' : 'SESSION_REVOKED',
+                $row ? (int) $_SESSION['user_id'] : null,
                 "Session rejected: {$revokeReason}",
                 (string) ($_SESSION['username'] ?? ''));
         } catch (Throwable $e) {
             error_log('SecureCore audit error: ' . $e->getMessage());
         }
         sc_end_session();
-        sc_deny($api, 401, true);
+        sc_deny($api, 401, true, $loginPath);
     }
 
     $_SESSION['last_activity'] = $now;
     sc_csrf();               // sayfadaki formlar (örn. çıkış) için token oturumda hazır olsun
     session_write_close();
+}
+
+/** Yönetim paneli: sadece admin rolü, sadece admin realm'i. */
+function sc_require_admin(bool $api = false): void {
+    sc_guard('admin', 'admin', $api, '/login.php');
+}
+
+/** Çalışan portalı: sadece employee rolü, sadece portal realm'i (admin oturumu burada geçersiz). */
+function sc_require_employee(bool $api = false): void {
+    sc_guard('portal', 'employee', $api, '/portal/login.php');
 }

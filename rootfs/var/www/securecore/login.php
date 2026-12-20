@@ -1,7 +1,6 @@
 <?php
 require_once '/etc/securecore/auth.php';
-require_once '/etc/securecore/lib/audit.php';
-require_once '/etc/securecore/lib/throttle.php';
+require_once '/etc/securecore/lib/login.php';
 
 sc_session();
 
@@ -24,92 +23,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         try {
             $pdo = sc_db();
+            // Gecikme, sabit süreli doğrulama, denetim kaydı ve oturum: lib/login.php (portal ile ortak)
+            $result = sc_login($pdo, SC_LOGIN_SCOPE, 'admin', $username, $password);
 
-            // 1) Kademeli gecikme: süre dolmadan şifreye hiç bakılmaz.
-            $wait = sc_throttle_wait($pdo, SC_LOGIN_SCOPE, $username);
-
-            if ($wait > 0) {
+            if ($result['status'] === 'ok') {
+                header('Location: /', true, 303);
+                exit;
+            }
+            if ($result['status'] === 'throttled') {
                 http_response_code(429);
-                header('Retry-After: ' . $wait);
-                $error = "Too many failed attempts. Try again in {$wait} seconds.";
+                header('Retry-After: ' . $result['wait']);
+                $error = "Too many failed attempts. Try again in {$result['wait']} seconds.";
             } else {
-                $stmt = $pdo->prepare("
-                    SELECT users.id, users.username,
-                    users.password_hash, users.is_active,
-                    roles.role_name
-                    FROM users
-                    JOIN roles ON users.role_id = roles.id
-                    WHERE users.username = ?
-                    LIMIT 1
-                ");
-
-                $stmt->execute([$username]);
-                $user = $stmt->fetch();
-
-                // 2) Sabit süre: kullanıcı yoksa da bir bcrypt işlemi yapılır, böylece
-                //    yanıt süresinden "bu kullanıcı adı var mı" anlaşılamaz.
-                //    (bcrypt 72 bayttan sonrasını yok sayar; daha uzun şifre reddedilir.)
-                $passwordOk = false;
-                if (strlen($password) <= 72) {
-                    if ($user) {
-                        $passwordOk = password_verify($password, $user['password_hash']);
-                    } else {
-                        password_hash($password, PASSWORD_DEFAULT);
-                    }
-                }
-
-                // Şifre doğrulaması her durumda çalıştıktan SONRA hesap durumu kontrol edilir.
-                $reason = match (true) {
-                    !$user                              => 'unknown_user',
-                    !$passwordOk                        => 'bad_password',
-                    (int) $user['is_active'] !== 1      => 'inactive_account',
-                    $user['role_name'] !== 'admin'      => 'not_admin',
-                    default                             => null,
-                };
-
-                if ($reason === null) {
-                    if (!session_regenerate_id(true)) {
-                        throw new RuntimeException('Session error');
-                    }
-
-                    $pdo->beginTransaction();
-
-                    $pdo->prepare("
-                        UPDATE users SET last_login = NOW()
-                        WHERE id = ?
-                    ")->execute([$user['id']]);
-
-                    sc_throttle_reset($pdo, SC_LOGIN_SCOPE, $username);
-                    sc_audit($pdo, 'LOGIN_SUCCESS', (int) $user['id'], 'Admin panel login');
-
-                    $pdo->commit();
-
-                    $_SESSION = [
-                        'user_id' => (int) $user['id'],
-                        'username' => $user['username'],
-                        'role' => $user['role_name'],
-                        'created_at' => time(),
-                        'last_activity' => time()
-                    ];
-
-                    header('Location: /', true, 303);
-                    exit;
-                }
-
-                // 3) Başarısız: kim, nereden, neden (neden sadece admin'in gördüğü kayıtta;
-                //    kullanıcıya her zaman aynı genel mesaj gösterilir).
-                sc_audit($pdo, 'LOGIN_FAILED', null, "Authentication rejected: {$reason}", $username);
-                sc_throttle_fail($pdo, SC_LOGIN_SCOPE, $username);
-
                 http_response_code(401);
                 $error = SC_GENERIC_ERROR;
             }
 
         } catch (Throwable $e) {
-            if (isset($pdo) && $pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-
             // Ayrıntı kullanıcıya değil, sunucu loguna (php-fpm) yazılır.
             error_log('SecureCore login error: ' . $e->getMessage());
 

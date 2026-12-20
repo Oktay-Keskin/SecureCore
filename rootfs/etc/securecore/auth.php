@@ -13,7 +13,15 @@ function sc_db(): PDO {
     );
 }
 
-function sc_session(): void {
+/**
+ * Oturumu başlatır. İki ayrı "realm" vardır:
+ *   admin  → çerez SECURECORESESSID, path=/          (yönetim paneli)
+ *   portal → çerez SECUREPORTALSESSID, path=/portal/ (çalışan portalı)
+ * Portal çerezi panele hiç gönderilmez; panel çerezi /portal/'a gönderilse de portal onu okumaz
+ * (farklı çerez adı). Oturum dosyaları aynı dizinde olduğu için ayrıca oturuma 'realm' yazılır ve
+ * guard bunu doğrular: bir realm'in oturum kimliği diğerinin çerezine elle yazılsa bile reddedilir.
+ */
+function sc_session(string $realm = 'admin'): void {
     if (($_SERVER['HTTPS'] ?? '') !== 'on') {
         http_response_code(403);
         exit;
@@ -26,11 +34,12 @@ function sc_session(): void {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
 
-    session_name('SECURECORESESSID');
+    $portal = $realm === 'portal';
+    session_name($portal ? 'SECUREPORTALSESSID' : 'SECURECORESESSID');
 
     session_set_cookie_params([
         'lifetime' => 0,
-        'path' => '/',
+        'path' => $portal ? '/portal/' : '/',
         'secure' => true,
         'httponly' => true,
         'samesite' => 'Strict'

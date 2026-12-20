@@ -1,0 +1,145 @@
+<?php
+/*
+ * SecureCore: ortak giriş doğrulaması (yönetim paneli + çalışan portalı).
+ *
+ * İki login sayfası AYNI fonksiyonu çağırır; böylece "portal da panel kadar korumalı" iddiası
+ * kopyalanmış koda değil, tek bir koda dayanır:
+ *   1) kullanıcı adı bazlı kademeli gecikme (süre dolmadan şifreye hiç bakılmaz, 429)
+ *   2) sabit süreli doğrulama (kullanıcı yoksa da bir bcrypt işlemi; >72 bayt şifre reddedilir)
+ *   3) ret nedeni sadece denetim kaydına; kullanıcıya her zaman aynı genel mesaj
+ *   4) başarılı girişte session_regenerate_id (session fixation) + realm'li yeni oturum
+ *
+ * Denetim kayıtları scope'a göre ayrılır: admin → LOGIN_*, portal → PORTAL_LOGIN_*.
+ */
+
+require_once '/etc/securecore/lib/audit.php';
+require_once '/etc/securecore/lib/throttle.php';
+
+/**
+ * @param string $scope  'admin' | 'portal' (login_throttle.scope ve oturum realm'i)
+ * @param string $role   bu girişten geçebilecek tek rol
+ * @return array{status:'ok'|'throttled'|'failed', wait:int}
+ * Hata (DB vb.) durumunda exception fırlatır; çağıran 503 döner.
+ */
+function sc_login(PDO $pdo, string $scope, string $role, string $username, string $password): array {
+    $prefix = $scope === 'portal' ? 'PORTAL_' : '';
+
+    $wait = sc_throttle_wait($pdo, $scope, $username);
+    if ($wait > 0) {
+        return ['status' => 'throttled', 'wait' => $wait];
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT users.id, users.username, users.password_hash, users.is_active, roles.role_name
+        FROM users
+        JOIN roles ON users.role_id = roles.id
+        WHERE users.username = ?
+        LIMIT 1
+    ");
+    $stmt->execute([$username]);
+    $user = $stmt->fetch();
+
+    $passwordOk = false;
+    if (strlen($password) <= 72) {
+        if ($user) {
+            $passwordOk = password_verify($password, $user['password_hash']);
+        } else {
+            password_hash($password, PASSWORD_DEFAULT);
+        }
+    }
+
+    // Şifre doğrulaması her durumda çalıştıktan SONRA hesap durumu kontrol edilir.
+    $reason = match (true) {
+        !$user                          => 'unknown_user',
+        !$passwordOk                    => 'bad_password',
+        (int) $user['is_active'] !== 1  => 'inactive_account',
+        $user['role_name'] !== $role    => "not_{$role}",
+        default                         => null,
+    };
+
+    if ($reason !== null) {
+        sc_audit($pdo, $prefix . 'LOGIN_FAILED', null, "Authentication rejected: {$reason}", $username);
+        sc_throttle_fail($pdo, $scope, $username);
+        return ['status' => 'failed', 'wait' => 0];
+    }
+
+    if (!session_regenerate_id(true)) {
+        throw new RuntimeException('Session error');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare("UPDATE users SET last_login = NOW() WHERE id = ?")->execute([$user['id']]);
+        sc_throttle_reset($pdo, $scope, $username);
+        sc_audit($pdo, $prefix . 'LOGIN_SUCCESS', (int) $user['id'],
+            $scope === 'portal' ? 'Employee portal login' : 'Admin panel login');
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+
+    $_SESSION = [
+        'user_id'       => (int) $user['id'],
+        'username'      => $user['username'],
+        'role'          => $user['role_name'],
+        'realm'         => $scope,
+        'created_at'    => time(),
+        'last_activity' => time(),
+    ];
+
+    return ['status' => 'ok', 'wait' => 0];
+}
+
+/**
+ * Çıkış (panel ve portal ortak). Sadece POST + CSRF token: GET ile çıkış olsaydı, başka bir
+ * sitedeki <img src=".../logout.php"> kullanıcıyı habersizce çıkarabilirdi.
+ * (nginx de POST dışındaki metotları reddeder; burada ikinci kez kontrol edilir.)
+ */
+function sc_logout(string $realm, string $loginPath): never {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        http_response_code(405);
+        header('Allow: POST');
+        exit;
+    }
+
+    sc_session($realm);
+
+    $token = is_string($_POST['csrf'] ?? null) ? $_POST['csrf'] : '';
+    $csrf  = $_SESSION['csrf'] ?? '';
+
+    if ($csrf === '' || !hash_equals($csrf, $token)) {
+        // Geçersiz token: oturuma dokunma (saldırgan kullanıcıyı çıkaramasın), login'e gönder.
+        http_response_code(400);
+        header('Location: ' . $loginPath, true, 303);
+        exit;
+    }
+
+    // Kayıt sadece bu realm'in geçerli oturumu için yazılır.
+    $userId = ($_SESSION['realm'] ?? '') === $realm && isset($_SESSION['user_id'])
+        ? (int) $_SESSION['user_id'] : null;
+
+    if ($userId !== null) {
+        try {
+            sc_audit(sc_db(), $realm === 'portal' ? 'PORTAL_LOGOUT' : 'LOGOUT', $userId, 'User logged out');
+        } catch (Throwable $e) {
+            // Kayıt yazılamasa bile çıkış engellenmez.
+            error_log('SecureCore logout audit error: ' . $e->getMessage());
+        }
+    }
+
+    // Oturum verisini sil, sunucu tarafında yok et, tarayıcıdaki çerezi de geçersiz kıl.
+    $_SESSION = [];
+    $params = session_get_cookie_params();
+    setcookie(session_name(), '', [
+        'expires'  => time() - 3600,
+        'path'     => $params['path'],
+        'secure'   => true,
+        'httponly' => true,
+        'samesite' => 'Strict',
+    ]);
+    session_destroy();
+
+    header('Location: ' . $loginPath, true, 303);
+    exit;
+}
