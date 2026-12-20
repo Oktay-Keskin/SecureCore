@@ -1,0 +1,12 @@
+[Unit]
+Description=SecureCore daily database backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# VM gece kapalıysa: açılışta kaçırılan yedek hemen alınır
+Persistent=true
+RandomizedDelaySec=10min
+Unit=securecore-backup.service
+
+[Install]
+WantedBy=timers.target

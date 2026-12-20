@@ -176,13 +176,13 @@ test("tam API yanıtı: kartlar doğru değerleri gösterir", async () => {
     assert.equal(app.text("netValue"), "0.005 Mbps");
     assert.equal(app.text("netDetail"), "enp0s3");
     assert.equal(app.text("statDepartments"), "4");
-    assert.equal(app.text("statServices"), "8/8");
+    assert.equal(app.text("statServices"), "9/9");
     assert.equal(app.text("statFailed"), "2");
     assert.equal(app.text("hostInfo"), "secorecore-srv01 · 10.0.2.15 · up 1d 2h 3m");
-    assert.equal(app.rows("serviceList").length, 8);
-    assert.equal(app.text("servicesHead"), "8/8 active");
+    assert.equal(app.rows("serviceList").length, 9);
+    assert.equal(app.text("servicesHead"), "9/9 active");
     assert.equal(app.rows("alertSummary").length, 4);         // özet: ilk 4
-    assert.equal(app.rows("alertsFull").length, 5);
+    assert.equal(app.rows("alertsFull").length, 7);
     assert.equal(app.rows("deptSummary").length, 4);
     assert.equal(app.text("deptHead"), "4/4 compliant");
     assert.equal(app.rows("foldersBody").length, 4);

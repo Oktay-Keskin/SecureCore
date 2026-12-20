@@ -105,6 +105,48 @@ Ayrıntılar: ilk 3 hata serbest, sonra `2^(n-3)` sn (en fazla 60), 15 dk sessiz
   sorgular prepared statement'tır ve LIKE joker karakterleri (`%`, `_`) kaçışlanır. DB yetkisi
   `SELECT` olduğu için bu uç kayıtları okuyabilir ama değiştiremez.
 
+## Süreç izolasyonu (Aşama 2A)
+### PHP-FPM: SecureCore'a özel havuz
+- nginx panel isteklerini sadece `securecore` havuzuna (`/run/php/php8.5-fpm-securecore.sock`) gönderir.
+  `php.ini`'ye dokunulmaz; kısıtlar `php_admin_*` ile verilir, kod `ini_set()` ile geri açamaz.
+- `open_basedir`: PHP sadece panel kodunu, web kökünü, `/var/lib/securecore`, oturum dizinini,
+  `/srv/securecore` (stat), `/proc`, `/sys` ağ sayaçlarını ve `/etc/passwd`'ü görebilir.
+  Bir dosya okuma açığı `/etc/shadow`, TLS anahtarı, yedekler veya başka sitelerin dosyalarına uzanamaz.
+- `disable_functions` (`exec`, `system`, `proc_open`, `popen`, …): **PHP hiç komut çalıştırmaz.** Bunun
+  için `systemctl show` çağrısı toplayıcıya taşındı. Bedeli: servis durumları ≤30 sn eski olabilir;
+  toplayıcı verisi bayatsa durum "unknown" gösterilir (eski veriyle "aktif" denmez).
+- `allow_url_fopen=Off` (SSRF/veri sızdırma), `ffi.enable=false`, `file_uploads=Off`, küçük
+  `post_max_size`/`memory_limit`/`max_execution_time` (kaynak tüketimine karşı).
+- Panel bu ayarların gerçekten etkin olduğunu kendisi raporlar (`php_hardening` uyarısı): nginx
+  yanlışlıkla eski havuza dönerse panelde uyarı çıkar.
+- **Ödünleşim:** havuz hâlâ `www-data` kullanıcısıyla çalışır, çünkü MariaDB unix_socket kimliği ve
+  dosya izinleri (`root:www-data`) buna bağlı. Ayrı bir Linux kullanıcısı (`securecore-web`) daha güçlü
+  bir izolasyon olurdu; DB kullanıcısı + izinlerin birlikte taşınmasını gerektirdiği için ertelendi.
+
+### Toplayıcı (root) sandbox'ı
+- Toplayıcı root olmak zorunda (ufw/iptables okumak `CAP_NET_ADMIN` ister), ama systemd ile
+  daraltıldı: dosya sistemi salt-okunur (`ProtectSystem=strict`; yazılabilir sadece
+  `/var/lib/securecore` ve `/run/ufw.lock`), `/home` görünmez, root'un yeteneklerinden sadece
+  `CAP_NET_ADMIN CAP_NET_RAW CAP_CHOWN` kalır, modül yükleme/sysctl/ağ trafiği yok
+  (`IPAddressDeny=any`), sistem çağrıları `@system-service` ile sınırlı.
+  Ölçüm: `systemd-analyze security securecore-security.service` (öncesi 9.6 UNSAFE).
+- Her kontrol bağımsızdır: biri başarısız olursa diğerleri yine raporlanır, hata `errors` alanına
+  ve journald'ye yazılır, çıkış kodu 1 olur. Sonuç her zaman atomik yazılır; yarım/geçici dosya kalmaz.
+- İzlenen birim listesi (`monitored-units.conf`) root:www-data 0640: www-data okur ama değiştiremez;
+  toplayıcı ayrıca birim adlarını katı bir desenle doğrular ve kabuk kullanmadan, `--` sonrasında verir.
+
+### Veritabanı yedeği
+- `securecore-backup.timer` günlük 03:30 (`Persistent=true`: VM kapalıyken kaçırılan yedek açılışta
+  alınır). `mariadb-dump --single-transaction`: tablolar kilitlenmeden tutarlı görüntü.
+- Yedek önce geçici dosyaya yazılır, `gzip -t` ile sınanır, sonra adlandırılır → bozuk dosya "son
+  yedek" görünmez. 14 günden eski `daily-*` silinir; `migrate.sh`'ın `pre-migrate-*` yedeklerine dokunulmaz.
+- Yedeklerde parola hash'leri var → dizin `root:root 0700`, dosyalar 0600. www-data yedekleri göremez;
+  panel "son yedek" bilgisini toplayıcı (root) üzerinden alır.
+- Servis sandbox'ı: root'un tüm yetenekleri kaldırılmış (`CapabilityBoundingSet=` boş),
+  `PrivateNetwork=yes` (sadece MariaDB unix soketi), yazılabilir tek yol yedek dizini.
+- Sınırlama: yedek aynı diskte durur (disk arızasına karşı koruma değil). Gerçek ortamda
+  başka bir makineye/şifreli depolamaya kopyalanmalıdır.
+
 ## Dağıtım (deploy)
 - Sistem dosyaları sadece repodan, `deploy/install.sh` ile kurulur; her dosyanın sahibi/izni
   `deploy/manifest`'te tanımlıdır (izinler de kod incelemesinden geçer).

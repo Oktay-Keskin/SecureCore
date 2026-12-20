@@ -25,7 +25,7 @@ try {
     $folders     = sc_department_folders($departments);
     $security    = sc_security_snapshot();
     $logins      = sc_login_stats($pdo);
-    $alerts      = sc_security_alerts($security, $logins, $folders, $identity);
+    $alerts      = sc_security_alerts($security, $logins, $folders, $identity, sc_php_hardening());
 
     $activeServices = count(array_filter($services, static fn($s) => $s['active'] === 'active'));
 

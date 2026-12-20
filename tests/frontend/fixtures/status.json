@@ -23,7 +23,8 @@
         "ufw":       { "unit": "ufw.service",               "description": "Firewall",           "active": "active", "substate": "exited" },
         "cockpit":   { "unit": "cockpit.socket",            "description": "Management console", "active": "active", "substate": "listening" },
         "collector": { "unit": "securecore-security.timer", "description": "Security collector", "active": "active", "substate": "waiting" },
-        "scan":      { "unit": "securecore-scan.path",      "description": "On-demand scan trigger", "active": "active", "substate": "waiting" }
+        "scan":      { "unit": "securecore-scan.path",      "description": "On-demand scan trigger", "active": "active", "substate": "waiting" },
+        "backup":    { "unit": "securecore-backup.timer",   "description": "Daily database backup", "active": "active", "substate": "waiting" }
     },
     "security": {
         "status": "fresh",
@@ -34,14 +35,20 @@
             "permitrootlogin": "no",
             "passwordauthentication": "no",
             "pubkeyauthentication": "yes",
-            "kbdinteractiveauthentication": "no"
+            "kbdinteractiveauthentication": "no",
+            "maxauthtries": "6",
+            "x11forwarding": "yes"
         },
         "listening_count": 13,
         "external_ports": ["tcp/22", "tcp/9090"],
         "failed_units": [],
-        "failed_count": 0
+        "failed_count": 0,
+        "backup": { "count": 3, "latest": "daily-20261219T033012Z.sql.gz", "size_bytes": 18234, "age_hours": 12.6 },
+        "collector_errors": []
     },
     "alerts": [
+        { "severity": "ok", "code": "backup_recent", "message": "Database backed up 12.6h ago (3 kept)" },
+        { "severity": "ok", "code": "php_hardening", "message": "PHP sandbox active (open_basedir, no exec, no URL fopen, no FFI)" },
         { "severity": "info", "code": "external_ports",    "message": "Listening on external interfaces: tcp/9090" },
         { "severity": "info", "code": "failed_logins",     "message": "2 failed panel login(s) in the last 24h" },
         { "severity": "ok",   "code": "firewall_active",   "message": "UFW firewall active (default deny incoming)" },
@@ -82,6 +89,6 @@
         "total": 4,
         "issues": 0
     },
-    "stats": { "departments": 4, "services_active": 8, "services_total": 8, "failed_logins": 2 },
+    "stats": { "departments": 4, "services_active": 9, "services_total": 9, "failed_logins": 2 },
     "timestamp": "2026-12-19T19:10:12+03:00"
 }

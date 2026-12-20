@@ -1,5 +1,6 @@
 [Unit]
 Description=SecureCore Security Data Collector
+Documentation=file:///usr/local/sbin/securecore-security-collect
 
 [Service]
 Type=oneshot
@@ -11,3 +12,44 @@ ExecStartPre=-/usr/bin/rm -f /var/lib/securecore/requests/scan
 ExecStart=/usr/local/sbin/securecore-security-collect
 TimeoutStartSec=60
 UMask=0027
+
+# --- Sandbox -----------------------------------------------------------------------------
+# Toplayıcı root çalışmak ZORUNDA (ufw/iptables okumak CAP_NET_ADMIN ister, sshd -T host
+# anahtarlarını okur). Ama "root" = "her şey" olmasın: sadece gerektiği kadar.
+# Kontrol: systemd-analyze security securecore-security.service
+
+# Dosya sistemi: her yer salt-okunur; yazılabilir sadece çıktı dizini ve ufw'nin kilit dosyası
+# (ufw "status" için bile /run/ufw.lock'u yazma kipinde açar). /home, /root erişilemez.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/securecore -/run/ufw.lock
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+# Yetkiler: root'un ~40 yeteneğinden sadece 3'ü. CAP_NET_ADMIN/NET_RAW: iptables kurallarını
+# okumak; CAP_CHOWN: security.json'u www-data grubuna vermek. Yeni yetki kazanılamaz (setuid yok).
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_CHOWN
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+
+# Çekirdek ve sistem: modül yükleme, sysctl yazma, cgroup değişikliği, saat ayarı yok.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+# Ağ: dışarıya hiçbir IP trafiği yok (toplayıcının ağa ihtiyacı yok). PrivateNetwork KULLANILMAZ:
+# ss ve iptables gerçek ağ ad alanını görmeli. Netlink (ss, nftables) ve unix (systemctl) gerekli.
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+
+# Sistem çağrıları: sadece normal servislerin kullandığı küme.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

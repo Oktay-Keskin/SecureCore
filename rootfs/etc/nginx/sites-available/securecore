@@ -37,13 +37,13 @@ server {
     location = / {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /etc/securecore/dashboard.php;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     location = /index.html {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /etc/securecore/dashboard.php;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     location = /login.php {
@@ -55,7 +55,7 @@ server {
         error_page 429 /errors/429.html;
 
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     # Çıkış: kod web kökü dışında; sadece POST (CSRF kontrolü PHP'de)
@@ -64,7 +64,7 @@ server {
 
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /etc/securecore/logout.php;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     # Hata sayfası: sadece nginx'in iç yönlendirmesiyle (error_page) gösterilir, doğrudan açılamaz
@@ -78,7 +78,7 @@ server {
 
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /etc/securecore/api/status.php;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     location = /api/logs.php {
@@ -86,7 +86,7 @@ server {
 
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /etc/securecore/api/logs.php;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     location = /api/scan.php {
@@ -94,7 +94,7 @@ server {
 
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /etc/securecore/api/scan.php;
-        fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
     # Statik dosyalar: "Cache-Control: no-cache" → tarayıcı her kullanımda ETag ile sorar,

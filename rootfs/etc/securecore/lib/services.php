@@ -1,64 +1,49 @@
 <?php
 /*
- * SecureCore: systemd servis durumları.
+ * SecureCore: izlenen systemd birimlerinin durumu.
  *
- * "systemctl show" salt-okunurdur ve root gerektirmez. Birim adları sabit bir
- * listeden gelir (kullanıcı girdisi yok) ve yine de escapeshellarg ile kaçışlanır.
- * Tüm birimler tek bir komutla sorgulanır.
+ * PHP artık komut ÇALIŞTIRMAZ (securecore FPM havuzunda exec/proc_open/... kapalı). Durumları
+ * root olarak çalışan toplayıcı `systemctl show` ile okuyup security.json'a yazar; PHP okur.
+ * Birim listesi /etc/securecore/monitored-units.conf'tadır — toplayıcı ile ORTAK tek kaynak.
+ *
+ * Bedeli: durumlar en fazla ~30 sn eski olabilir ("Run Security Scan" anında tazeler).
+ * Toplayıcı verisi bayatsa/yoksa durum "unknown" gösterilir (eski veriyle "aktif" denmez).
  */
+require_once '/etc/securecore/lib/security.php';
 
-const SC_MONITORED_UNITS = [
-    // anahtar     => [birim,                      açıklama]
-    'nginx'        => ['nginx.service',             'Web server'],
-    'php'          => ['php8.5-fpm.service',        'PHP FastCGI'],
-    'mariadb'      => ['mariadb.service',           'Database'],
-    'ssh'          => ['ssh.socket',                'Remote management'],
-    'ufw'          => ['ufw.service',               'Firewall'],
-    'cockpit'      => ['cockpit.socket',            'Management console'],
-    'collector'    => ['securecore-security.timer', 'Security collector'],
-    'scan'         => ['securecore-scan.path',      'On-demand scan trigger'],
-];
+const SC_UNITS_FILE = '/etc/securecore/monitored-units.conf';
+
+/** @return array<string, array{0:string, 1:string}>  anahtar => [birim, açıklama] */
+function sc_monitored_units(): array {
+    $units = [];
+    foreach (@file(SC_UNITS_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === '#') {
+            continue;
+        }
+        $f = preg_split('/\s+/', $line, 3);
+        if (count($f) >= 2 && preg_match('/^[a-z0-9_]{1,32}$/', $f[0])) {
+            $units[$f[0]] = [$f[1], $f[2] ?? $f[1]];
+        }
+    }
+    return $units;
+}
 
 /** @return array<string, array{unit:string, description:string, active:string, substate:string}> */
 function sc_service_status(): array {
+    $raw   = sc_collector_raw();
+    $fresh = sc_security_snapshot()['status'] === 'fresh';
+    $known = ($fresh && is_array($raw['services'] ?? null)) ? $raw['services'] : [];
+
     $result = [];
-    foreach (SC_MONITORED_UNITS as $key => [$unit, $desc]) {
-        $result[$key] = ['unit' => $unit, 'description' => $desc,
-                         'active' => 'unknown', 'substate' => 'unknown'];
+    foreach (sc_monitored_units() as $key => [$unit, $desc]) {
+        $s = is_array($known[$unit] ?? null) ? $known[$unit] : [];
+        $result[$key] = [
+            'unit'        => $unit,
+            'description' => $desc,
+            'active'      => (string) ($s['active'] ?? 'unknown'),
+            'substate'    => (string) ($s['substate'] ?? 'unknown'),
+        ];
     }
-
-    $units = array_map(static fn($u) => escapeshellarg($u[0]), SC_MONITORED_UNITS);
-    $lines = [];
-    $exit = 0;
-    exec('/usr/bin/systemctl show --property=Id,ActiveState,SubState -- '
-        . implode(' ', $units) . ' 2>/dev/null', $lines, $exit);
-
-    if ($exit !== 0) {
-        return $result;
-    }
-
-    // Çıktı: her birim için "Id=.. / ActiveState=.. / SubState=.." blokları, boş satırla ayrılmış
-    // (özelliklerin sırası garanti değil → Id ile eşleştirilir).
-    $byUnit = [];
-    $current = [];
-    foreach (array_merge($lines, ['']) as $line) {
-        if ($line === '') {
-            if (isset($current['Id'])) {
-                $byUnit[$current['Id']] = $current;
-            }
-            $current = [];
-            continue;
-        }
-        [$k, $v] = array_pad(explode('=', $line, 2), 2, '');
-        $current[$k] = $v;
-    }
-
-    foreach (SC_MONITORED_UNITS as $key => [$unit]) {
-        if (isset($byUnit[$unit])) {
-            $result[$key]['active']   = $byUnit[$unit]['ActiveState'] ?? 'unknown';
-            $result[$key]['substate'] = $byUnit[$unit]['SubState'] ?? 'unknown';
-        }
-    }
-
     return $result;
 }

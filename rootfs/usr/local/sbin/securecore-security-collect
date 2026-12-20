@@ -1,77 +1,191 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
+"""
+SecureCore güvenlik toplayıcısı (root, securecore-security.service).
 
+Root gerektiren bilgiyi (ufw, sshd -T, systemd durumları, yedek dizini) toplar ve
+/var/lib/securecore/security.json'a yazar (root:www-data 0640). PHP (www-data) sadece okur.
+
+Sağlamlık:
+  - Her kontrol bağımsızdır: biri bozulursa diğerleri yine raporlanır; hata "errors" alanına yazılır.
+  - JSON her zaman atomik yazılır (geçici dosya + os.replace); hata olursa geçici dosya silinir.
+  - Herhangi bir kontrol başarısızsa çıkış kodu 1 → systemd/journald hatayı görür.
+  - Mesajlar "<N>" önekiyle journald öncelik seviyesi taşır (3 = err, 4 = warning, 6 = info).
+"""
+
+import grp
 import json
 import os
-import grp
-import tempfile
+import re
 import subprocess
+import sys
+import tempfile
 from datetime import datetime, timezone
 
-def run(command):
-    return subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-        env={**os.environ, "LC_ALL": "C"}
-    ).stdout.strip()
+OUT_DIR = "/var/lib/securecore"
+OUT_FILE = OUT_DIR + "/security.json"
+UNITS_FILE = "/etc/securecore/monitored-units.conf"
+BACKUP_DIR = "/var/backups/securecore/db"
 
-firewall = run([
-    "/usr/sbin/ufw", "status", "verbose"
-])
+SSH_KEYS = (
+    "permitrootlogin", "passwordauthentication", "pubkeyauthentication",
+    "kbdinteractiveauthentication", "maxauthtries", "x11forwarding",
+    "allowusers", "allowgroups",
+)
+# systemctl'e argüman olarak geçen birim adı: sadece güvenli karakterler + bilinen tür
+UNIT_RE = re.compile(r"^[A-Za-z0-9@._-]{1,100}\.(service|socket|timer|path)$")
 
-ssh_config = run([
-    "/usr/sbin/sshd", "-T"
-])
 
-ssh_keys = [
-    "permitrootlogin",
-    "passwordauthentication",
-    "pubkeyauthentication",
-    "kbdinteractiveauthentication"
-]
+def log(level, msg):
+    print(f"<{level}>{msg}", file=sys.stderr if level <= 4 else sys.stdout, flush=True)
 
-ssh = {}
 
-for line in ssh_config.splitlines():
-    key, _, value = line.partition(" ")
-    if key in ssh_keys:
-        ssh[key] = value
+def run(command, ok_codes=(0,)):
+    """Komutu çalıştırır (kabuk yok, sabit argümanlar). Beklenmeyen çıkış kodunda hata fırlatır."""
+    proc = subprocess.run(
+        command, capture_output=True, text=True, timeout=10,
+        env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"},
+    )
+    if proc.returncode not in ok_codes:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        raise RuntimeError(f"{command[0]} exit {proc.returncode}: {detail[-1] if detail else ''}")
+    return proc.stdout.strip()
 
-ports = run([
-    "/usr/bin/ss", "-H", "-lntu"
-])
 
-failed = run([
-    "/usr/bin/systemctl",
-    "--failed",
-    "--no-legend",
-    "--plain",
-    "--no-pager"
-])
+# ------------------------------------------------------------------ kontroller
+def check_firewall():
+    out = run(["/usr/sbin/ufw", "status", "verbose"])
+    return {"firewall_active": out.startswith("Status: active"), "firewall_rules": out}
 
-data = {
-    "firewall_active": firewall.startswith("Status: active"),
-    "firewall_rules": firewall,
-    "ssh": ssh,
-    "listening_ports": ports.splitlines(),
-    "failed_units": failed.splitlines(),
-    "timestamp": datetime.now(timezone.utc).isoformat()
-}
 
-directory = "/var/lib/securecore"
+def check_ssh():
+    ssh = {}
+    for line in run(["/usr/sbin/sshd", "-T"]).splitlines():
+        key, _, value = line.partition(" ")
+        if key in SSH_KEYS:
+            ssh[key] = value
+    return {"ssh": ssh}
 
-with tempfile.NamedTemporaryFile(
-    mode="w",
-    dir=directory,
-    delete=False
-) as output:
-    json.dump(data, output, indent=4)
-    temp_path = output.name
 
-os.chown(temp_path, 0, grp.getgrnam("www-data").gr_gid)
-os.chmod(temp_path, 0o640)
-os.replace(temp_path, directory + "/security.json")
+def check_ports():
+    return {"listening_ports": run(["/usr/bin/ss", "-H", "-lntu"]).splitlines()}
 
-print("SecureCore security data collected successfully.")
+
+def check_failed_units():
+    out = run(["/usr/bin/systemctl", "--failed", "--no-legend", "--plain", "--no-pager"])
+    return {"failed_units": out.splitlines()}
+
+
+def monitored_units():
+    """Panelin izlediği birimler: PHP ile ORTAK dosya (tek doğruluk kaynağı)."""
+    units = []
+    with open(UNITS_FILE, encoding="utf-8") as fh:
+        for line in fh:
+            fields = line.split(None, 2)
+            if not fields or fields[0].startswith("#"):
+                continue
+            if len(fields) < 2 or not UNIT_RE.match(fields[1]):
+                raise ValueError(f"invalid line in {UNITS_FILE}: {line.strip()!r}")
+            units.append(fields[1])
+    return units
+
+
+def check_services():
+    """Eskiden PHP exec('systemctl show') ile yapılıyordu; PHP'de exec artık tamamen kapalı."""
+    units = monitored_units()
+    out = run(["/usr/bin/systemctl", "show", "--property=Id,ActiveState,SubState", "--", *units])
+    services, current = {}, {}
+    for line in out.splitlines() + [""]:
+        if not line:
+            if "Id" in current:
+                services[current["Id"]] = {
+                    "active": current.get("ActiveState", "unknown"),
+                    "substate": current.get("SubState", "unknown"),
+                }
+            current = {}
+            continue
+        key, _, value = line.partition("=")
+        current[key] = value
+    return {"services": services}
+
+
+def check_backup():
+    """En yeni veritabanı yedeği (www-data /var/backups'a erişemez; bilgiyi root toplar)."""
+    if not os.path.isdir(BACKUP_DIR):
+        return {"backup": {"count": 0, "latest": None}}
+    files = []
+    with os.scandir(BACKUP_DIR) as it:
+        for entry in it:
+            if entry.is_file(follow_symlinks=False) and entry.name.endswith(".sql.gz"):
+                st = entry.stat(follow_symlinks=False)
+                files.append((st.st_mtime, entry.name, st.st_size))
+    if not files:
+        return {"backup": {"count": 0, "latest": None}}
+    mtime, name, size = max(files)
+    return {"backup": {
+        "count": len(files),
+        "latest": {
+            "file": name,
+            "size_bytes": size,
+            "time": datetime.fromtimestamp(mtime, timezone.utc).isoformat(),
+        },
+    }}
+
+
+CHECKS = (
+    ("firewall", check_firewall, {"firewall_active": None, "firewall_rules": ""}),
+    ("ssh", check_ssh, {"ssh": {}}),
+    ("ports", check_ports, {"listening_ports": []}),
+    ("failed_units", check_failed_units, {"failed_units": []}),
+    ("services", check_services, {"services": {}}),
+    ("backup", check_backup, {"backup": None}),
+)
+
+
+# ------------------------------------------------------------------ çıktı
+def write_atomic(data):
+    gid = grp.getgrnam("www-data").gr_gid
+    fd, tmp = tempfile.mkstemp(prefix=".security.", suffix=".tmp", dir=OUT_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            json.dump(data, out, indent=4)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chown(tmp, 0, gid)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, OUT_FILE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def main():
+    data, errors = {}, []
+    for name, check, fallback in CHECKS:
+        try:
+            data.update(check())
+        except Exception as exc:              # bir kontrolün hatası diğerlerini durdurmaz
+            data.update(fallback)
+            errors.append({"check": name, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log(3, f"check '{name}' failed: {type(exc).__name__}: {exc}")
+
+    data["errors"] = errors
+    data["timestamp"] = datetime.now(timezone.utc).isoformat()
+
+    try:
+        write_atomic(data)
+    except Exception as exc:
+        log(3, f"cannot write {OUT_FILE}: {type(exc).__name__}: {exc}")
+        return 1
+
+    if errors:
+        log(4, f"collected with {len(errors)} failed check(s)")
+        return 1
+    log(6, "SecureCore security data collected successfully.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

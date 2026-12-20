@@ -4,6 +4,8 @@
  * Sadece /proc ve /sys okunur; komut çalıştırılmaz.
  */
 
+const SC_DISK_PROBE = '/var/lib/securecore';   // kök (/) ile aynı dosya sisteminde
+
 function sc_read_file(string $path): string {
     $data = @file_get_contents($path);
     if ($data === false) {
@@ -114,8 +116,10 @@ function sc_system_metrics(): array {
     $ramTotal = (int) ($mt[1] ?? 0);
     $ramUsed  = $ramTotal - (int) ($ma[1] ?? 0);
 
-    $diskTotal = disk_total_space('/');
-    $diskFree  = disk_free_space('/');
+    // Kök dosya sistemi. open_basedir "/" yolunu yasakladığı için, kök dosya sistemindeki
+    // izinli bir dizin sorgulanır (statvfs dosya sistemi başınadır; sonuç aynıdır).
+    $diskTotal = disk_total_space(SC_DISK_PROBE);
+    $diskFree  = disk_free_space(SC_DISK_PROBE);
     if (!$diskTotal || $diskFree === false || $ramTotal === 0) {
         throw new RuntimeException('Disk/memory data unavailable');
     }

@@ -3,12 +3,30 @@
 Kurumsal bir IT ortamını simüle eden, sadece yetkili adminlerin girebildiği sunucu izleme ve
 güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlatılabilir olmalı.**
 
+## Çalışma düzeni
+- Her aşama ya da alt bölüm **yeni bir oturumla** yapılır (`claude`, `--continue` değil): bağlam bu dosya,
+  bellek ve plan dosyasından gelir, eski oturumun uzun geçmişi taşınmaz.
+- Aşama/alt bölüm sonunda aşağıdaki **"Güncel durum"** bölümü güncellenir ve commit edilir; bir sonraki
+  oturum oradan devam eder.
+- Claude her oturumun başında kullanıcıya bu düzeni kısaca hatırlatır.
+
+## Güncel durum
+- Aşama 0, 1A, 1B, 1C: tamamlandı, sisteme uygulandı, push edildi.
+- Aşama 2 alt bölümleri: **2A** collector sandbox + DB yedeği + PHP-FPM havuzu (repoda, kurulum/test
+  bekliyor) → **2B** fail2ban → **2C** SSH sertleştirme → **2D** Cockpit'i tünele taşıma.
+  2B/2C/2D'de ignoreip, SSH ve Cockpit/UFW değişiklikleri uygulamadan önce kullanıcı onayı alınır.
+- Sıradaki: 2A'nın kurulumu ve testi (kullanıcı `sudo deploy/install.sh` çalıştırır), sonra 2B.
+
 ## Ortam
 - Ubuntu Server VM (VirtualBox), 2 vCPU, 5.3 GB RAM, GPU yok. Hostname: `secorecore-srv01`.
-- nginx (HTTPS, sadece `127.0.0.1:443`; port 80 dinlenmez, default site kapalı) → PHP 8.5-FPM (`/run/php/php8.5-fpm.sock`, `www-data`)
+- nginx (HTTPS, sadece `127.0.0.1:443`; port 80 dinlenmez, default site kapalı) → PHP 8.5-FPM, SecureCore'a özel havuz (`/run/php/php8.5-fpm-securecore.sock`, `www-data`;
+  `open_basedir`, `exec` kapalı, `allow_url_fopen=Off`)
   → MariaDB `securecore_db` (`www-data`, unix_socket kimlik doğrulama, şifresiz).
 - Python güvenlik toplayıcısı (`securecore-security.timer`, 30 sn) → `/var/lib/securecore/security.json`
-  (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz.
+  (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz. Servis durumları da buradan
+  gelir (izlenen birimler: `/etc/securecore/monitored-units.conf`, toplayıcı ve PHP için ortak liste).
+- Günlük DB yedeği: `securecore-backup.timer` (03:30, `Persistent`) → `/var/backups/securecore/db/daily-*.sql.gz`
+  (root 0700, 14 gün saklama).
 - Departmanlar: Linux grupları `it hr finance management`, simülasyon kullanıcıları
   `ituser hruser financeuser manager`, klasörler `/srv/securecore/<dept>` (`root:<dept> 2770`, setgid).
 
@@ -48,7 +66,7 @@ Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | `logout.php` | `POST /logout.php` (CSRF) |
 | `lib/audit.php`, `lib/throttle.php` | denetim kaydı, kullanıcı adı bazlı kademeli gecikme |
 | `lib/system.php` | CPU/RAM/disk/ağ (varsayılan rota arayüzü otomatik bulunur) |
-| `lib/services.php` | izlenen systemd birimleri (`SC_MONITORED_UNITS`) |
+| `lib/services.php` | izlenen birimlerin durumu (`monitored-units.conf` + `security.json`; `exec` yok) |
 | `lib/identity.php` | panel hesapları ↔ Linux hesapları/grupları (`departments.linux_group`, `users.linux_username`) |
 | `lib/departments.php` | `/srv/securecore/<grup>` izin/setgid uyumu |
 | `lib/security.php` | `security.json` okuma + kural tabanlı uyarılar |

@@ -407,8 +407,22 @@ if [[ $LIVE -eq 1 && $N_CHANGED -gt 0 ]]; then
             fi
         done
     fi
+    # Sıra önemli: önce PHP-FPM (yeni havuzun soketi oluşsun), SONRA nginx (o sokete yönlensin).
+    # Ters sırada nginx bir an olmayan sokete istek gönderir → 502.
+    if [[ -n ${ACTIONS[php-fpm]:-} ]]; then
+        svc "php8.5-fpm: reload" systemctl reload php8.5-fpm
+        # reload asenkron (USR2): yönetilen havuzların soketleri gelene kadar en fazla 10 sn bekle
+        for entry in "${ENTRIES[@]}"; do
+            IFS='|' read -r type path _ <<< "$entry"
+            [[ $type == f && $path == /etc/php/*/fpm/pool.d/*.conf ]] || continue
+            sock="$(sed -n 's/^[[:space:]]*listen[[:space:]]*=[[:space:]]*\(\/[^[:space:];]*\).*/\1/p' "$path" | head -n1)"
+            [[ -n $sock ]] || continue
+            for _ in {1..20}; do [[ -S $sock ]] && break; sleep 0.5; done
+            if [[ -S $sock ]]; then log "php-fpm: soket hazır $sock"
+            else warn "php-fpm: $sock oluşmadı — journalctl -u php8.5-fpm"; fi
+        done
+    fi
     if [[ -n ${ACTIONS[nginx]:-} ]];   then svc "nginx: reload"      systemctl reload nginx; fi
-    if [[ -n ${ACTIONS[php-fpm]:-} ]]; then svc "php8.5-fpm: reload" systemctl reload php8.5-fpm; fi
     if [[ -n ${ACTIONS[sshd]:-} ]]; then
         warn "SSH yapılandırması değişti ve 'sshd -t' ile doğrulandı, ama sshd reload EDİLMEDİ."
         warn "Etkinleştirmek için: mevcut oturumu AÇIK tutarak 'sudo systemctl reload ssh',"

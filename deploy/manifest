@@ -44,6 +44,8 @@ f /etc/securecore/lib/services.php                       root  www-data 0640 non
 f /etc/securecore/lib/identity.php                       root  www-data 0640 none
 f /etc/securecore/lib/departments.php                    root  www-data 0640 none
 f /etc/securecore/lib/security.php                       root  www-data 0640 none
+# İzlenen systemd birimleri: PHP (etiketler) ve toplayıcı (durumlar) için TEK liste
+f /etc/securecore/monitored-units.conf                   root  www-data 0640 none
 
 # --- Web kökü (nginx sadece belirli yolları servis eder)
 d /var/www/securecore                                    root  www-data 0750 none
@@ -70,6 +72,16 @@ d /var/lib/securecore/requests                           root  www-data 0730 run
 f /etc/systemd/system/securecore-security.service        root  root     0644 systemd
 f /etc/systemd/system/securecore-security.timer          root  root     0644 systemd
 f /etc/systemd/system/securecore-scan.path               root  root     0644 systemd
+
+# --- Günlük veritabanı yedeği (sadece root okuyabilir: yedekte parola hash'leri var)
+f /usr/local/sbin/securecore-db-backup                   root  root     0750 none
+d /var/backups/securecore                                root  root     0700 runtime
+d /var/backups/securecore/db                             root  root     0700 runtime
+f /etc/systemd/system/securecore-backup.service          root  root     0644 systemd
+f /etc/systemd/system/securecore-backup.timer            root  root     0644 systemd
+
+# --- PHP-FPM: SecureCore'a özel, kısıtlı havuz (open_basedir, exec yok). php.ini'ye dokunulmaz.
+f /etc/php/8.5/fpm/pool.d/securecore.conf                root  root     0644 php-fpm
 
 # --- nginx
 f /etc/nginx/conf.d/securecore-rate-limit.conf           root  root     0644 nginx

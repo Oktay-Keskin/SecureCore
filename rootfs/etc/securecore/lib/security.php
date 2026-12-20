@@ -39,14 +39,30 @@ function sc_external_listener(string $line): ?string {
     return "$proto/$port";
 }
 
+/**
+ * security.json'un ham içeriği (istek başına bir kez okunur; services.php de kullanır).
+ * Okunamaz/bozuksa boş dizi.
+ */
+function sc_collector_raw(): array {
+    static $data = null;
+    if ($data === null) {
+        clearstatcache(true, SC_SECURITY_JSON);
+        $raw = @file_get_contents(SC_SECURITY_JSON);
+        try {
+            $data = $raw === false ? [] : (array) json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+        } catch (Throwable $e) {
+            $data = [];
+        }
+    }
+    return $data;
+}
+
 function sc_security_snapshot(): array {
-    clearstatcache(true, SC_SECURITY_JSON);
-    $raw = @file_get_contents(SC_SECURITY_JSON);
-    if ($raw === false) {
+    $data = sc_collector_raw();
+    if (!$data) {
         return ['status' => 'unavailable'];
     }
     try {
-        $data = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
         $ts = new DateTimeImmutable((string) ($data['timestamp'] ?? ''));
     } catch (Throwable $e) {
         return ['status' => 'unavailable'];
@@ -68,6 +84,48 @@ function sc_security_snapshot(): array {
         'external_ports'  => $external,
         'failed_units'    => array_values((array) ($data['failed_units'] ?? [])),
         'failed_count'    => count((array) ($data['failed_units'] ?? [])),
+        'backup'          => sc_backup_info($data['backup'] ?? null),
+        // Toplayıcının başarısız kontrolleri (örn. sandbox bir komutu engellediyse)
+        'collector_errors' => array_values(array_map(
+            static fn($e) => ['check' => (string) ($e['check'] ?? '?'), 'error' => (string) ($e['error'] ?? '')],
+            array_filter((array) ($data['errors'] ?? []), 'is_array'))),
+    ];
+}
+
+/** Toplayıcının yedek bilgisi → panel için özet (yaş saat cinsinden). */
+function sc_backup_info(mixed $b): ?array {
+    if (!is_array($b)) {
+        return null;                                // kontrol başarısız: bilinmiyor
+    }
+    $latest = is_array($b['latest'] ?? null) ? $b['latest'] : null;
+    $age = null;
+    if ($latest) {
+        try {
+            $age = round((time() - (new DateTimeImmutable((string) $latest['time']))->getTimestamp()) / 3600, 1);
+        } catch (Throwable $e) {
+            $latest = null;
+        }
+    }
+    return [
+        'count'      => (int) ($b['count'] ?? 0),
+        'latest'     => $latest ? (string) ($latest['file'] ?? '') : null,
+        'size_bytes' => $latest ? (int) ($latest['size_bytes'] ?? 0) : null,
+        'age_hours'  => $age,
+    ];
+}
+
+/**
+ * PHP çalışma zamanı sertleştirmesi gerçekten etkin mi? (FPM havuz ayarı yanlışlıkla
+ * devre dışı kalırsa — örn. nginx eski sokete dönerse — panel bunu kendisi söyler.)
+ */
+function sc_php_hardening(): array {
+    $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
+    $missing = array_values(array_diff(['exec', 'shell_exec', 'system', 'passthru', 'proc_open', 'popen'], $disabled));
+    return [
+        'open_basedir'      => ini_get('open_basedir') !== '' && ini_get('open_basedir') !== false,
+        'exec_disabled'     => !$missing,
+        'url_fopen_off'     => !filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN),
+        'ffi_off'           => !extension_loaded('ffi') || !filter_var(ini_get('ffi.enable'), FILTER_VALIDATE_BOOLEAN),
     ];
 }
 
@@ -93,7 +151,7 @@ function sc_login_stats(PDO $pdo): array {
  * Kural tabanlı uyarılar. Her uyarı: severity (critical|warning|info|ok), code, message.
  * Sabit HTML yerine canlı veriden üretilir; "her şey yolunda" da açıkça raporlanır.
  */
-function sc_security_alerts(array $sec, array $logins, array $folders, array $identity): array {
+function sc_security_alerts(array $sec, array $logins, array $folders, array $identity, ?array $php = null): array {
     $a = [];
     $add = static function (string $sev, string $code, string $msg) use (&$a): void {
         $a[] = ['severity' => $sev, 'code' => $code, 'message' => $msg];
@@ -107,8 +165,11 @@ function sc_security_alerts(array $sec, array $logins, array $folders, array $id
     } else {
         $ssh = $sec['ssh'];
 
-        if ($sec['firewall_active'] === true)  $add('ok', 'firewall_active', 'UFW firewall active (default deny incoming)');
-        else                                   $add('critical', 'firewall_inactive', 'UFW firewall is NOT active');
+        match ($sec['firewall_active']) {
+            true    => $add('ok', 'firewall_active', 'UFW firewall active (default deny incoming)'),
+            false   => $add('critical', 'firewall_inactive', 'UFW firewall is NOT active'),
+            default => $add('warning', 'firewall_unknown', 'UFW firewall status unknown (collector check failed)'),
+        };
 
         match ($ssh['passwordauthentication'] ?? null) {
             'no'    => $add('ok', 'ssh_password_off', 'SSH password login disabled'),
@@ -138,6 +199,28 @@ function sc_security_alerts(array $sec, array $logins, array $folders, array $id
         } else {
             $add('ok', 'external_ports', 'Only SSH (tcp/22) listens on external interfaces');
         }
+
+        if ($sec['collector_errors']) {
+            $add('warning', 'collector_errors', count($sec['collector_errors']) . ' collector check(s) failed: '
+                . implode(', ', array_column($sec['collector_errors'], 'check')) . ' — see journalctl -u securecore-security');
+        }
+
+        $b = $sec['backup'];
+        if ($b === null) {
+            // kontrol başarısız → collector_errors zaten bildiriyor
+        } elseif ($b['latest'] === null) {
+            $add('warning', 'backup_missing', 'No database backup found — run: sudo systemctl start securecore-backup');
+        } elseif ($b['age_hours'] > 26) {
+            $add('warning', 'backup_old', 'Last database backup is ' . (int) $b['age_hours'] . 'h old — check securecore-backup.timer');
+        } else {
+            $add('ok', 'backup_recent', 'Database backed up ' . $b['age_hours'] . 'h ago (' . $b['count'] . ' kept)');
+        }
+    }
+
+    if ($php !== null) {
+        $off = array_keys(array_filter($php, static fn($v) => !$v));
+        if ($off) $add('warning', 'php_hardening', 'PHP hardening incomplete: ' . implode(', ', $off) . ' — is nginx using the securecore FPM pool?');
+        else      $add('ok', 'php_hardening', 'PHP sandbox active (open_basedir, no exec, no URL fopen, no FFI)');
     }
 
     if ($logins['failed_24h'] >= 5)      $add('warning', 'failed_logins', $logins['failed_24h'] . ' failed panel logins in the last 24h');

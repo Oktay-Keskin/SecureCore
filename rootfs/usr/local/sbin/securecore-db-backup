@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+#
+# SecureCore günlük veritabanı yedeği (securecore-backup.timer → .service, root).
+#
+#   /var/backups/securecore/db/daily-<UTC zaman>.sql.gz   (root:root 0600, dizin 0700)
+#
+# - mariadb-dump --single-transaction: InnoDB'de tabloları kilitlemeden tutarlı anlık görüntü
+#   (panel yedek sırasında çalışmaya devam eder).
+# - Önce geçici dosyaya yazılır, gzip -t ile bütünlüğü sınanır, sonra adı verilir: yarım/bozuk
+#   dosya asla "en son yedek" gibi görünmez.
+# - Saklama: RETENTION_DAYS günden eski daily-* dosyaları silinir. migrate.sh'ın pre-migrate-*
+#   yedeklerine DOKUNULMAZ (onları admin bilinçli olarak siler).
+#
+# Geri yükleme:  zcat /var/backups/securecore/db/daily-....sql.gz | sudo mariadb securecore_db
+
+set -Eeuo pipefail
+umask 077
+
+DB=securecore_db
+DIR=/var/backups/securecore/db
+RETENTION_DAYS=14
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+final="$DIR/daily-$stamp.sql.gz"
+tmp="$DIR/.daily-$stamp.sql.gz.tmp"
+trap 'rm -f "$tmp"' EXIT
+
+[[ -d $DIR ]] || install -d -o root -g root -m 0700 "$DIR"
+
+mariadb-dump --single-transaction --routines --triggers --events \
+    --default-character-set=utf8mb4 "$DB" | gzip -9 > "$tmp"
+gzip -t "$tmp"
+mv -f "$tmp" "$final"
+
+size="$(stat -c %s "$final")"
+echo "<6>backup ok: $final ($size bytes)"
+
+# Saklama süresi: sadece bu betiğin ürettiği daily-* dosyaları
+deleted="$(find "$DIR" -maxdepth 1 -type f -name 'daily-*.sql.gz' -mtime +"$((RETENTION_DAYS - 1))" -print -delete | wc -l)"
+[[ $deleted -eq 0 ]] || echo "<6>retention: removed $deleted backup(s) older than $RETENTION_DAYS days"
