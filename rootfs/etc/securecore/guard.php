@@ -7,6 +7,16 @@ const SC_SESSION_MAX_AGE  = 3600;   // oturum en fazla 1 saat
 const SC_SESSION_IDLE_MAX = 900;    // 15 dk hareketsizlikte biter
 
 /**
+ * Hangi rol hangi realm'de oturum açabilir. Panel (admin realm'i) 3C-1'den beri admin/operator/viewer
+ * kabul eder; ama her uç ayrıca kendi rol listesini ister (dashboard/API sadece admin, /tickets/ üçü).
+ * Girişte de aynı liste kullanılır (lib/login.php) → iki yerde ayrışamaz.
+ */
+const SC_REALM_ROLES = [
+    'admin'  => ['admin', 'operator', 'viewer'],
+    'portal' => ['employee'],
+];
+
+/**
  * Erişimi reddet. Sayfa isteğinde login'e yönlendirir; $expired=true ise (önceden geçerli bir
  * oturum vardı) login sayfası "oturumunuz sona erdi" mesajını gösterir. Mesaj metni sunucuda
  * sabittir — URL'den metin yansıtılmaz (XSS / sahte mesaj enjeksiyonu yok).
@@ -32,12 +42,28 @@ function sc_end_session(): void {
     session_destroy();
 }
 
+/** Oturum geçerli ama rol bu uç için yetmiyor: 403. Oturum SİLİNMEZ (operator dashboard'a
+ *  yanlışlıkla gidince dışarı atılmasın); deneme denetim kaydına yazılır. */
+function sc_forbidden(bool $api): never {
+    http_response_code(403);
+    if ($api) {
+        header('Content-Type: application/json');
+        echo json_encode(['error' => 'Forbidden']);
+    } else {
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo 'Forbidden: your role does not have access to this page.';
+    }
+    exit;
+}
+
 /**
  * Ortak oturum kontrolü (panel ve portal AYNI kodu kullanır).
- *   $realm  oturumun ait olduğu alan ('admin' | 'portal'), bkz. sc_session()
- *   $role   bu alana girebilecek tek rol
+ *   $realm    oturumun ait olduğu alan ('admin' | 'portal'), bkz. sc_session()
+ *   $allowed  bu uca erişebilecek roller (realm'in rollerinin alt kümesi)
+ * Realm/rol oturumla uyuşmazsa ya da süre dolduysa oturum yok edilir (401/302); oturum geçerli
+ * ama rol bu uca yetmiyorsa 403 (oturum korunur).
  */
-function sc_guard(string $realm, string $role, bool $api, string $loginPath): void {
+function sc_guard(string $realm, array $allowed, bool $api, string $loginPath): void {
     sc_session($realm);
 
     $now = time();
@@ -45,7 +71,7 @@ function sc_guard(string $realm, string $role, bool $api, string $loginPath): vo
     $valid =
         !empty($_SESSION['user_id']) &&
         ($_SESSION['realm'] ?? '') === $realm &&
-        ($_SESSION['role'] ?? '') === $role &&
+        in_array($_SESSION['role'] ?? '', SC_REALM_ROLES[$realm] ?? [], true) &&
         ($now - ($_SESSION['created_at'] ?? 0)) < SC_SESSION_MAX_AGE &&
         ($now - ($_SESSION['last_activity'] ?? 0)) < SC_SESSION_IDLE_MAX;
 
@@ -83,7 +109,7 @@ function sc_guard(string $realm, string $role, bool $api, string $loginPath): vo
     $revokeReason = match (true) {
         !$row                              => 'account removed',
         (int) $row['is_active'] !== 1      => 'account inactive',
-        $row['role_name'] !== $role        => "role is no longer {$role}",
+        $row['role_name'] !== $_SESSION['role'] => "role is no longer {$_SESSION['role']}",
         $passwordChangedAfterLogin         => 'password changed after login',
         default                            => null,
     };
@@ -104,14 +130,30 @@ function sc_guard(string $realm, string $role, bool $api, string $loginPath): vo
     $_SESSION['last_activity'] = $now;
     sc_csrf();               // sayfadaki formlar (örn. çıkış) için token oturumda hazır olsun
     session_write_close();
+
+    if (!in_array($_SESSION['role'], $allowed, true)) {
+        try {
+            sc_audit($pdo, 'ACCESS_DENIED_ROLE', (int) $_SESSION['user_id'],
+                "Role {$_SESSION['role']} denied: " . ($_SERVER['REQUEST_METHOD'] ?? '') . ' '
+                . parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH));
+        } catch (Throwable $e) {
+            error_log('SecureCore audit error: ' . $e->getMessage());
+        }
+        sc_forbidden($api);
+    }
 }
 
-/** Yönetim paneli: sadece admin rolü, sadece admin realm'i. */
+/** Yönetim paneli (dashboard, API'ler, tarama): sadece admin rolü, sadece admin realm'i. */
 function sc_require_admin(bool $api = false): void {
-    sc_guard('admin', 'admin', $api, '/login.php');
+    sc_guard('admin', ['admin'], $api, '/login.php');
+}
+
+/** Panelin belirli rollere açık uçları (örn. /tickets/: görüntüleme 3 rol, yazma admin+operator). */
+function sc_require_panel(array $roles, bool $api = false): void {
+    sc_guard('admin', $roles, $api, '/login.php');
 }
 
 /** Çalışan portalı: sadece employee rolü, sadece portal realm'i (admin oturumu burada geçersiz). */
 function sc_require_employee(bool $api = false): void {
-    sc_guard('portal', 'employee', $api, '/portal/login.php');
+    sc_guard('portal', ['employee'], $api, '/portal/login.php');
 }

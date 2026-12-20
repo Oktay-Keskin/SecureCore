@@ -24,10 +24,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo = sc_db();
             // Gecikme, sabit süreli doğrulama, denetim kaydı ve oturum: lib/login.php (portal ile ortak)
-            $result = sc_login($pdo, SC_LOGIN_SCOPE, 'admin', $username, $password);
+            $result = sc_login($pdo, SC_LOGIN_SCOPE, $username, $password);
 
             if ($result['status'] === 'ok') {
-                header('Location: /', true, 303);
+                // operator/viewer panelde sadece Destek Talepleri'ni görür (dashboard 403)
+                header('Location: ' . ($_SESSION['role'] === 'admin' ? '/' : '/tickets/'), true, 303);
                 exit;
             }
             if ($result['status'] === 'throttled') {

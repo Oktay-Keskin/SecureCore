@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = SC_PORTAL_GENERIC_ERROR;
     } else {
         try {
-            $result = sc_login(sc_db(), 'portal', 'employee', $username, $password);
+            $result = sc_login(sc_db(), 'portal', $username, $password);
 
             if ($result['status'] === 'ok') {
                 header('Location: /portal/', true, 303);

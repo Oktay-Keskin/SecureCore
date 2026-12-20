@@ -14,14 +14,16 @@
 
 require_once '/etc/securecore/lib/audit.php';
 require_once '/etc/securecore/lib/throttle.php';
+require_once '/etc/securecore/guard.php';          // SC_REALM_ROLES
 
 /**
  * @param string $scope  'admin' | 'portal' (login_throttle.scope ve oturum realm'i)
- * @param string $role   bu girişten geçebilecek tek rol
+ * Girebilecek roller guard.php'deki SC_REALM_ROLES[$scope] listesidir (guard ile aynı kaynak).
  * @return array{status:'ok'|'throttled'|'failed', wait:int}
  * Hata (DB vb.) durumunda exception fırlatır; çağıran 503 döner.
  */
-function sc_login(PDO $pdo, string $scope, string $role, string $username, string $password): array {
+function sc_login(PDO $pdo, string $scope, string $username, string $password): array {
+    $roles  = SC_REALM_ROLES[$scope];
     $prefix = $scope === 'portal' ? 'PORTAL_' : '';
 
     $wait = sc_throttle_wait($pdo, $scope, $username);
@@ -53,7 +55,8 @@ function sc_login(PDO $pdo, string $scope, string $role, string $username, strin
         !$user                          => 'unknown_user',
         !$passwordOk                    => 'bad_password',
         (int) $user['is_active'] !== 1  => 'inactive_account',
-        $user['role_name'] !== $role    => "not_{$role}",
+        !in_array($user['role_name'], $roles, true)
+                                        => 'not_' . implode('_or_', $roles),
         default                         => null,
     };
 
