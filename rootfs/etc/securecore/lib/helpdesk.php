@@ -63,7 +63,7 @@ function sc_hd_config(): array {
         'language'          => $lang,
         'max_input_chars'   => max(50, (int) ($h['max_input_chars'] ?? 1000)),
         'kb_max_articles'   => min(3, max(1, (int) ($h['kb_max_articles'] ?? 3))),
-        'kb_min_score'      => (float) ($h['kb_min_score'] ?? 0.0),
+        'kb_min_score'      => (float) ($h['kb_min_score'] ?? 0.4),
         'rate_max'          => max(1, (int) ($h['rate_max'] ?? 5)),
         'rate_window_min'   => max(1, (int) ($h['rate_window_min'] ?? 10)),
         'rate_min_interval' => max(0, (int) ($h['rate_min_interval'] ?? 20)),
@@ -130,9 +130,24 @@ function sc_hd_lock() {
     return $fh;
 }
 
-/** KB araması: deterministik SQL (FULLTEXT), LLM değil. En iyi skorun yarısından zayıflar atılır. */
+/**
+ * KB araması: deterministik SQL (FULLTEXT), LLM değil. İki adım:
+ *   1) Konu kontrolü: soru, makalelerin elle seçilmiş keywords sütununa kb_min_score kadar değiyor mu?
+ *      Değmiyorsa (selamlaşma, "ignore previous instructions") sonuç boş → makale gösterilmez, model çağrılmaz.
+ *      Eşik tam metin skoruna uygulanmaz: gövdedeki sıradan kelimeler onu güvenilmez kılar (migration 006).
+ *   2) Sıralama: title + keywords + body skoru; en iyi skorun yarısından zayıflar atılır.
+ */
 function sc_hd_kb_search(PDO $pdo, string $question): array {
     $c = sc_hd_config();
+    $stmt = $pdo->prepare("
+        SELECT MAX(MATCH(keywords) AGAINST (? IN NATURAL LANGUAGE MODE))
+        FROM kb_articles WHERE lang = ?");
+    $stmt->execute([$question, $c['language']]);
+    $topic = (float) $stmt->fetchColumn();
+    if ($topic <= 0.0 || $topic < $c['kb_min_score']) {
+        return [];
+    }
+
     $stmt = $pdo->prepare("
         SELECT id, slug, title, category, body,
                MATCH(title, keywords, body) AGAINST (? IN NATURAL LANGUAGE MODE) AS score
@@ -142,7 +157,7 @@ function sc_hd_kb_search(PDO $pdo, string $question): array {
         LIMIT " . (int) $c['kb_max_articles']);
     $stmt->execute([$question, $c['language'], $question]);
     $rows = $stmt->fetchAll();
-    if (!$rows || (float) $rows[0]['score'] < $c['kb_min_score']) {
+    if (!$rows) {
         return [];
     }
     $top = (float) $rows[0]['score'];

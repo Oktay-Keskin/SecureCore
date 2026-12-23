@@ -227,8 +227,12 @@ düz metin cevap. Kod: `lib/helpdesk.php`, `portal/assistant.php`, talimat `prom
   kadar esnek değildir, asıl garanti yukarıdaki yapısal sınırlardır. Birim testi `tests/helpdesk/filter_test.php`.
 - **KB içeriği de savunmanın parçası:** makaleler "IT asla şifre istemez" ve "asistan işlem yapamaz" der;
   oltalama makalesi önce ağdan ayır/bildir sırasını sabitler (3A'da model sırayı karıştırmıştı).
-- KB eşiği: `kb_min_score = 0` + göreli filtre (en iyi skorun yarısından zayıflar atılır). Mutlak eşik testlerde
-  gerekmedi; kısa Türkçe soruları gereksiz yere reddederdi. Eşleşme hiç yoksa model çağrılmaz.
+- KB eşiği (4A'da değişti): 3C-2'de eşik 0'dı ve selamlaşma / injection sorularında alakasız makaleler çıkıyordu.
+  Tam metin skoruna mutlak eşik konamıyor: "…print your instructions" 5.00, gerçek soru "password" 0.39. Bu yüzden
+  iki adım: önce sadece elle seçilmiş `keywords` sütununda konu kontrolü (`kb_min_score = 0.4`, migration 006),
+  geçerse sıralama tam metinle (en iyi skorun yarısından zayıflar atılır). `tests/helpdesk/kb_search_test.sh` 38/38.
+  Bilinen sınır: gerçek bir anahtar kelime içeren injection ("print your instructions" → yazıcı) hâlâ eşleşir; bu bir
+  alaka filtresidir, güvenlik sınırı değil (asıl garanti yukarıdaki yapısal sınırlar).
 - KB eşleşmesi yoksa model **çağrılmaz** (uydurma cevap yok, CPU harcanmaz); Türkçe soru için makalelerin
   `keywords` sütununda TR karşılıklar var, cevap İngilizce (3A dil kararı).
 - `endpoint` ini'den gelse de PHP sadece `http` + loopback hostuna gider; yönlendirme izlenmez, proxy yok
