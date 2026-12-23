@@ -42,6 +42,7 @@ f /etc/securecore/lib/audit.php                          root  www-data 0640 non
 f /etc/securecore/lib/throttle.php                       root  www-data 0640 none
 f /etc/securecore/lib/login.php                          root  www-data 0640 none
 f /etc/securecore/lib/tickets.php                        root  www-data 0640 none
+f /etc/securecore/lib/helpdesk.php                       root  www-data 0640 none
 f /etc/securecore/lib/system.php                         root  www-data 0640 none
 f /etc/securecore/lib/services.php                       root  www-data 0640 none
 f /etc/securecore/lib/identity.php                       root  www-data 0640 none
@@ -63,6 +64,9 @@ f /etc/securecore/portal/ticket.php                      root  www-data 0640 non
 f /etc/securecore/monitored-units.conf                   root  www-data 0640 none
 # AI helpdesk ayarları (model, endpoint, timeout, token sınırı)
 f /etc/securecore/helpdesk.ini                          root  www-data 0640 none
+# Asistanın sistem talimatı (dil bazlı). www-data okur, değiştiremez.
+d /etc/securecore/prompts                                root  www-data 0750 none
+f /etc/securecore/prompts/system.en.txt                  root  www-data 0640 none
 
 # --- Web kökü (nginx sadece belirli yolları servis eder)
 d /var/www/securecore                                    root  www-data 0750 none

@@ -131,8 +131,10 @@ function sc_ticket_denied(PDO $pdo, int $userId, int $ticketId, string $what): v
 /**
  * Yeni ticket + ilk mesaj + denetim kaydı (tek transaction).
  * department_id kullanıcının DB kaydından alınır (formdan değil).
+ * $botBody (3C-2): asistan sohbetinden açılan ticket'ta bot cevabı (sender=bot, user_id NULL);
+ * metin istemciden değil sunucu oturumundan gelir (lib/helpdesk.php).
  */
-function sc_ticket_create(PDO $pdo, int $userId, array $input): int {
+function sc_ticket_create(PDO $pdo, int $userId, array $input, ?string $botBody = null): int {
     $subject  = sc_ticket_text($input['subject'] ?? null, 'Subject', SC_TICKET_SUBJECT_MIN, SC_TICKET_SUBJECT_MAX, false);
     $body     = sc_ticket_text($input['body'] ?? null, 'Description', 1, SC_TICKET_BODY_MAX, true);
     $category = sc_ticket_enum($input['category'] ?? null, SC_TICKET_CATEGORIES, 'category');
@@ -162,8 +164,16 @@ function sc_ticket_create(PDO $pdo, int $userId, array $input): int {
             INSERT INTO ticket_messages (ticket_id, sender, user_id, body) VALUES (?, 'user', ?, ?)
         ")->execute([$ticketId, $userId, $body]);
 
+        if ($botBody !== null) {
+            $bot = sc_ticket_text($botBody, 'Assistant answer', 1, SC_TICKET_BODY_MAX, true);
+            $pdo->prepare("
+                INSERT INTO ticket_messages (ticket_id, sender, user_id, body) VALUES (?, 'bot', NULL, ?)
+            ")->execute([$ticketId, $bot]);
+        }
+
         sc_audit($pdo, 'TICKET_CREATED', $userId,
-            "Ticket #{$ticketId} created (category={$category}, priority={$priority})");
+            "Ticket #{$ticketId} created (category={$category}, priority={$priority}"
+            . ($botBody !== null ? ', source=assistant' : '') . ')');
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
