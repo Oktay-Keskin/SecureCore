@@ -31,6 +31,10 @@ function sc_portal_header(string $title): void {
 <body>
 <header class="topbar">
     <a class="brand" href="/portal/">SC <span>IT Help Desk</span></a>
+    <nav class="nav">
+        <a href="/portal/">My tickets</a>
+        <a href="/portal/assistant.php">IT assistant</a>
+    </nav>
     <div class="who">
         <span>{$user}</span>
         <form method="POST" action="/portal/logout.php">

@@ -60,6 +60,7 @@ f /etc/securecore/portal/logout.php                      root  www-data 0640 non
 f /etc/securecore/portal/layout.php                      root  www-data 0640 none
 f /etc/securecore/portal/index.php                       root  www-data 0640 none
 f /etc/securecore/portal/ticket.php                      root  www-data 0640 none
+f /etc/securecore/portal/assistant.php                   root  www-data 0640 none
 # İzlenen systemd birimleri: PHP (etiketler) ve toplayıcı (durumlar) için TEK liste
 f /etc/securecore/monitored-units.conf                   root  www-data 0640 none
 # AI helpdesk ayarları (model, endpoint, timeout, token sınırı)
@@ -105,6 +106,8 @@ f /etc/systemd/system/securecore-backup.timer            root  root     0644 sys
 
 # --- PHP-FPM: SecureCore'a özel, kısıtlı havuz (open_basedir, exec yok). php.ini'ye dokunulmaz.
 f /etc/php/8.5/fpm/pool.d/securecore.conf                root  root     0644 php-fpm
+# Portal IT asistanı (3C-2): ayrı havuz, sadece bu havuzda 75 sn (ana havuz 30 sn kalır)
+f /etc/php/8.5/fpm/pool.d/securecore-assistant.conf      root  root     0644 php-fpm
 # disable_functions FPM genelinde: havuz bazlı olunca paylaşımlı opcache yanlış fonksiyon çağırıyordu
 f /etc/php/8.5/fpm/conf.d/99-securecore.ini              root  root     0644 php-fpm
 

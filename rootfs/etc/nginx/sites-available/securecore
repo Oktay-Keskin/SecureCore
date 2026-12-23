@@ -153,6 +153,20 @@ server {
         fastcgi_pass unix:/run/php/php8.5-fpm-securecore.sock;
     }
 
+    # IT asistanı (3C-2): AYRI FPM havuzu (securecore-assistant, 75 sn) ve sadece bu yolda uzun
+    # fastcgi_read_timeout. Diğer tüm yollar nginx varsayılanı (60 sn) + ana havuz (30 sn) ile kalır.
+    location = /portal/assistant.php {
+        limit_req zone=securecore_assistant burst=6 nodelay;
+        limit_req_status 429;
+        limit_except GET POST { deny all; }
+        client_max_body_size 16k;
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /etc/securecore/portal/assistant.php;
+        fastcgi_read_timeout 75s;
+        fastcgi_pass unix:/run/php/php8.5-fpm-securecore-assistant.sock;
+    }
+
     location = /portal/logout.php {
         limit_except POST { deny all; }
 

@@ -97,3 +97,14 @@ button.link {
 .msg-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 /* Satır sonları korunur; metin HTML olarak değil düz metin olarak basılır (h()). */
 .msg-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* IT asistanı (3C-2): model çıktısı ve KB metni düz metin, satır sonları korunur */
+.nav { display: flex; gap: 16px; margin-left: 24px; margin-right: auto; }
+.nav a { color: #c7d2e8; text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+.alert.info { background: #1e3a8a55; border: 1px solid #60a5fa66; }
+.plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer { padding: 14px; border-radius: 12px; background: #0d1426; border: 1px solid #a78bfa66; }
+details.kb { margin: 8px 0; padding: 10px 14px; border-radius: 10px; background: #0d1426; border: 1px solid #ffffff14; }
+details.kb summary { cursor: pointer; color: #7dd3fc; }
+details.kb .plain { margin-top: 10px; font-size: 14px; color: #c7d2e8; }
