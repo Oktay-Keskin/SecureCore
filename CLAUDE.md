@@ -46,8 +46,16 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   (`SC_REALM_ROLES`, giriş+guard ortak); operator/viewer sadece `/tickets/` (dashboard/API 403, oturum
   korunur, `ACCESS_DENIED_ROLE`); POST sadece admin/operator. Migration 004: sadece `UPDATE (status)`
   (`updated_at` otomatik). `create-admin.sh --role`. Test `security_test.sh <A> <B> <admin> <oper> <viewer>` 140/140 (personel adı portala sızmıyor).
-- **Sıradaki: 3C-2** (portal helpdesk sohbeti: KB içeriği + FULLTEXT + Ollama, model çıktısı güvenilmez,
-  prompt injection testleri, sohbetten ticket; plan dosyasına bakılır; başlamadan kullanıcı onayı).
+- **3C-2 tamamlandı → Aşama 3 kapandı** (2026-12-23, uygulandı + push): `/portal/assistant.php` — FULLTEXT ile
+  ≤3 KB makalesi (migration 005: 10 EN makale, TR anahtar kelimeli) → Ollama → düz metin; "Open a ticket" →
+  soru `user` + cevap `bot` (tek transaction). Talimat/KB/soru ayrı mesaj, şablon belirteçleri silinir, çıktı
+  filtresi (şifre isteme / sahte işlem iddiası). Aynı anda tek model isteği (flock), kullanıcı başına 10 dk'da
+  5 soru + 20 sn (audit'ten). Ayrı FPM havuzu `securecore-assistant` (75 sn, 2 worker; ana havuz 30 sn).
+  Sohbet DB'ye yazılmaz (oturumda ≤15 dk). Bulgu: guard oturumu kapattığı için `unset` kaydedilmiyordu →
+  mükerrer ticket; `sc_hd_session_take` (oturum kilidi altında oku+sil). Test: filter_test, assistant_test 54/54,
+  security_test 140/140. Demo verisinde mükerrer ticket #10 var (silinemez; 4'teki sıfırlama script'i).
+- **Sıradaki: Aşama 4 (vitrin)** — README (mimari Mermaid, kurulum, tünel), tek sürüm kaynağı, demo hesap/veri
+  sıfırlama; plan dosyasına bakılır; başlamadan kullanıcı onayı.
 - **Aşama 4 notu:** sürüm metni tutarsız — giriş sayfalarında "SecureCore V3.0", panelde "Version 1.1".
   Tek sürüm kaynağına bağlanacak (örn. `/etc/securecore/version` → PHP şablonlara basar).
   Demo hesaplarının (çalışan/operator/viewer/admin) şifreleri yayından önce `--reset` ile değiştirilecek;
@@ -69,7 +77,8 @@ havuzlar arası sırayla test edilir (`cgi-fcgi`, scratch FPM master).
 - nginx (HTTPS, sadece `127.0.0.1:443`; port 80 dinlenmez, default site kapalı) → PHP 8.5-FPM, SecureCore'a özel havuz (`/run/php/php8.5-fpm-securecore.sock`, `www-data`;
   `open_basedir`, `allow_url_fopen=Off`; `exec` ailesi FPM genelinde `conf.d/99-securecore.ini` ile kapalı —
   havuz bazlı `disable_functions` KULLANILMAZ: paylaşımlı opcache yanlış fonksiyon çağırır, bkz. SECURITY.md)
-  → MariaDB `securecore_db` (`www-data`, unix_socket kimlik doğrulama, şifresiz).
+  → MariaDB `securecore_db` (`www-data`, unix_socket kimlik doğrulama, şifresiz). Sadece `/portal/assistant.php`
+  ayrı havuzda (`php8.5-fpm-securecore-assistant.sock`, 75 sn, 2 worker, daha dar `open_basedir`).
 - Python güvenlik toplayıcısı (`securecore-security.timer`, 30 sn) → `/var/lib/securecore/security.json`
   (`root:www-data 0640`); PHP bu JSON'u okur, root komut çalıştırmaz. Servis durumları da buradan
   gelir (izlenen birimler: `/etc/securecore/monitored-units.conf`, toplayıcı ve PHP için ortak liste).
@@ -108,7 +117,7 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
 | `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
 | `tests/portal/security_test.sh` | Portal + `/tickets/` güvenlik testi (curl; IDOR, realm, roller, CSRF, XSS, limitler); `<A> <B> [admin\|-] [operator viewer]`, şifreler gizli sorulur, giriş başarısızsa durur |
-| `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları |
+| `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları; `filter_test.php` (asistan birim testi, DB'siz), `assistant_test.sh <A> <B>` (uçtan uca; kullanıcı başına sınır yüzünden 10 dk arayla) |
 
 Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | Dosya | Görev |
@@ -122,8 +131,9 @@ Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | `logout.php` | `POST /logout.php` (CSRF) |
 | `lib/login.php` | `sc_login()` / `sc_logout()`: panel ve portal için ortak giriş/çıkış |
 | `lib/tickets.php` | ticket doğrulama + sahibe göre sorgular (IDOR'a karşı `id AND user_id`) |
+| `lib/helpdesk.php` | asistan: KB FULLTEXT, prompt (`prompts/system.<lang>.txt`), Ollama (loopback), çıktı filtresi, hız sınırı, flock, oturumda tek kullanımlık sohbet (`helpdesk.ini`) |
 | `tickets/*.php` | `/tickets/` personel sayfası (index, ticket; `layout.php` include) — GET admin/operator/viewer, POST admin/operator |
-| `portal/*.php` | `/portal/` (index, ticket, login, logout; `layout.php` sadece include) — `sc_require_employee()` |
+| `portal/*.php` | `/portal/` (index, ticket, assistant, login, logout; `layout.php` sadece include) — `sc_require_employee()`; `assistant.php` ayrı FPM havuzunda |
 | `lib/audit.php`, `lib/throttle.php` | denetim kaydı, kullanıcı adı bazlı kademeli gecikme |
 | `lib/system.php` | CPU/RAM/disk/ağ (varsayılan rota arayüzü otomatik bulunur) |
 | `lib/services.php` | izlenen birimlerin durumu (`monitored-units.conf` + `security.json`; `exec` yok) |
@@ -177,6 +187,8 @@ systemctl --failed --no-legend; sudo nginx -t
   gerekiyorsa systemd path/timer + root'un okuduğu istek dosyası deseni kullanılır.
 - Her güvenlik kararı `SECURITY.md`'de gerekçesiyle belgelenir.
 - Güvenlik kararları ve ödünleşimleri: `SECURITY.md` (yeni karar → oraya da yazılır).
+- **Guard oturumu kapatır** (`session_write_close`): guard'dan sonra `$_SESSION`'a yazan kod oturumu yeniden
+  açmalı (örnek: `sc_hd_session_update`), yoksa değişiklik kaybolur (3C-2 mükerrer ticket bulgusu).
 - **Frontend değişikliği → node testi zorunlu:** `node --test tests/frontend/*.test.mjs` (npm paketi yok; sahte DOM +
   `tests/frontend/fixtures/status.json`). API yanıtının şekli değişirse önce fixture güncellenir.
   Her kart kendi try/catch'iyle render edilir; eksik alan = o kartta "--", panel çökmez.

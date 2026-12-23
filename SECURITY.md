@@ -227,6 +227,8 @@ düz metin cevap. Kod: `lib/helpdesk.php`, `portal/assistant.php`, talimat `prom
   kadar esnek değildir, asıl garanti yukarıdaki yapısal sınırlardır. Birim testi `tests/helpdesk/filter_test.php`.
 - **KB içeriği de savunmanın parçası:** makaleler "IT asla şifre istemez" ve "asistan işlem yapamaz" der;
   oltalama makalesi önce ağdan ayır/bildir sırasını sabitler (3A'da model sırayı karıştırmıştı).
+- KB eşiği: `kb_min_score = 0` + göreli filtre (en iyi skorun yarısından zayıflar atılır). Mutlak eşik testlerde
+  gerekmedi; kısa Türkçe soruları gereksiz yere reddederdi. Eşleşme hiç yoksa model çağrılmaz.
 - KB eşleşmesi yoksa model **çağrılmaz** (uydurma cevap yok, CPU harcanmaz); Türkçe soru için makalelerin
   `keywords` sütununda TR karşılıklar var, cevap İngilizce (3A dil kararı).
 - `endpoint` ini'den gelse de PHP sadece `http` + loopback hostuna gider; yönlendirme izlenmez, proxy yok

@@ -433,3 +433,51 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
 - *İki personel aynı talebi aynı anda güncellerse?* — UPDATE okunan eski durumu da koşul alır; ikincisi
   satır bulamaz ve 409 "başkası değiştirdi" alır, sessizce üzerine yazmaz.
 
+
+## Aşama 3C-2 — Portal IT asistanı (KB + yerel LLM)
+
+**Ne yaptık**
+- `/portal/assistant.php`: soru → MariaDB FULLTEXT ile en fazla 3 KB makalesi → Ollama (`qwen2.5:1.5b`,
+  sadece 127.0.0.1) → düz metin cevap + ilgili makaleler. Çözülmezse "Open a ticket": soru `user`, cevap `bot`
+  mesajı olarak tek transaction'da ticket'a yazılır.
+- Migration 005: 10 İngilizce makale; anahtar kelimelerde Türkçe karşılıklar (TR soru doğru makaleyi bulur).
+- Ayrı FPM havuzu `securecore-assistant` (75 sn, 2 worker); ana havuz 30 sn / 5 worker olarak kaldı.
+- Testler: `filter_test.php` (birim), `assistant_test.sh` 54/54, `security_test.sh` 140/140 (regresyon).
+
+**Neden**
+- Model çıktısı güvenilmez veri: modelin aracı ve veriye erişimi yok, ticket'ı kullanıcı butonu + PHP açar.
+  Prompt'a başka kullanıcının verisi hiç girmediği için "başkalarının ticket'larını göster" yapısal olarak
+  imkânsız; sızdırılacak bir şey yok.
+- Talimat / KB / soru ayrı mesajlar; sorudan `<|im_start|>` gibi şablon belirteçleri silinir (sahte "system"
+  mesajı açılamasın). Çıktı `h()` ile düz metin; ek olarak şifre isteyen veya "hesabınızı açtım" diyen cevap
+  deterministik bir filtreyle tutulur.
+- CPU tek kaynak (NUM_PARALLEL=1): aynı anda tek model isteği (flock, ikincisi beklemeden "meşgul"), kullanıcı
+  başına 10 dk'da 5 soru + 20 sn ara (audit kayıtlarından sayılır, yeni tablo yok). KB eşleşmesi yoksa model
+  hiç çağrılmaz.
+- Gizlilik: sohbet DB'ye yazılmaz, audit'te sadece meta veri (uzunluk, süre, KB id); sadece ticket'a
+  dönüştürülürse saklanır.
+
+**Sorun → çözüm**
+- `request_terminate_timeout` (30 sn) model cevabı için kısaydı ve sadece havuz düzeyinde verilebiliyor.
+  Havuz geneline 75 sn vermek yerine sadece asistan için ayrı havuz + sadece o nginx location'ında uzun timeout.
+- Kurulumdan hemen sonra 404: nginx reload ile aynı saniyede gelen istek eski worker'a düşmüştü (log'daki
+  146 baytlık nginx 404 sayfası); kod hatası değil, tekrar denemede 302.
+- **Mükerrer ticket bulgusu:** test ikinci "Open a ticket"te 409 yerine 303 aldı, DB'de aynı saniyede iki
+  ticket. Kök neden: `sc_guard()` doğrulamadan sonra oturumu kapatıyor; sonraki `unset` sadece bellekte
+  kalıyordu. Ayrıca çift tıklamada iki istek de sohbeti görebilirdi. Çözüm: oturumu kısa süreliğine yeniden
+  açıp "oku + sil"i oturum dosyası kilidi altında yapmak (atomik, tek kullanımlık); ticket açılamazsa sohbet
+  geri konur. Test artık paralel iki istek gönderiyor: tam olarak bir 303 + bir 409.
+- `kb_min_score` 0'da bırakıldı: göreli filtre (en iyi skorun yarısı) + "eşleşme yoksa model yok" yeterli
+  çıktı; mutlak eşik kısa Türkçe soruları gereksiz yere reddederdi.
+
+**Olası sorular**
+- *Prompt injection'ı nasıl engellediniz?* — Tamamen engellenemez; etkisini sınırladık. Model hiçbir işlem
+  yapamaz ve hiçbir gizli veri görmez; en kötü sonuç kötü bir metin, o da kaçışlanmış düz metin olarak ve
+  içerik filtresinden geçerek gösterilir. Güvenlik modelin "itaatine" değil mimariye dayanıyor.
+- *Regex filtre neden var, yetersiz değil mi?* — Yetersiz, asıl savunma değil. Kullanıcının en çok zarar
+  göreceği iki çıktıyı (şifre isteme, yapılmamış işlemi yapıldı sanma) ucuzca yakalayan ikinci katman;
+  yanlış pozitif güvenli tarafa düşer (cevap yerine KB makaleleri gösterilir).
+- *Neden ayrı havuz?* — Uzun timeout sadece gereken yere: asistan yüklense de panel/portal worker'ları
+  etkilenmez, dosya erişimi de ana havuzdan daha dar.
+- *Bot mesajını ticket'a yazarken kullanıcı onu değiştirebilir mi?* — Hayır, metin formdan değil sunucu
+  oturumundan gelir; kullanıcı sadece "dönüştür" der.
