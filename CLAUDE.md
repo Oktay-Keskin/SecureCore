@@ -54,11 +54,12 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   Sohbet DB'ye yazılmaz (oturumda ≤15 dk). Bulgu: guard oturumu kapattığı için `unset` kaydedilmiyordu →
   mükerrer ticket; `sc_hd_session_take` (oturum kilidi altında oku+sil). Test: filter_test, assistant_test 54/54,
   security_test 140/140. Demo verisinde mükerrer ticket #10 var (silinemez; 4'teki sıfırlama script'i).
-- **4A yazıldı** (2026-12-23, commit edildi; **sisteme kurulum + uçtan uca testler + push bekliyor**): `deploy/demo-reset.sh`
+- **4A tamamlandı** (2026-12-23, uygulandı + push): `deploy/demo-reset.sh`
   (alice/bob/itsupport, 9 demo ticket; audit'e tek `DEMO_RESET` satırı ekler, numaraları sıfırlamaz), KB konu eşiği
   (migration 006 `ft_kb_keywords`, `kb_min_score = 0.4`; önce migrate, sonra install), sürüm tek kaynak
   `/etc/securecore/VERSION` (`sc_version()`), `README.md` (EN), `LICENSE` (MIT). Testler: frontend 43, filter 23,
-  kb_search 38 (geçici MariaDB, root'suz). Kurulumdan sonra: security_test 140 + assistant_test 54, en son `demo-reset.sh`.
+  kb_search 38 (geçici MariaDB, root'suz). Kurulum sonrası security_test 140/140,
+  assistant_test 54/54; demo verisi yüklü (ticket #16-#24). Uçtan uca testler ticket açar → sonrasında `demo-reset.sh`.
 - **Sıradaki: 4B** — gizli bilgi taraması (git geçmişi dahil), demo hesap şifrelerini `--reset` ile değiştirme, ekran
   görüntüleri (`docs/screenshots/README.md`), repoyu public yapma; başlamadan kullanıcı onayı.
 
