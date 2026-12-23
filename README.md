@@ -10,33 +10,21 @@ Current version: see [`VERSION`](rootfs/etc/securecore/VERSION). Both sign-in pa
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph host["Windows host"]
-        B["Browser"]
-        T["SSH client<br/>tunnels 8443 and 9090"]
-    end
+**Request path.** Only port 22 is reachable from outside; everything else listens on loopback.
 
-    subgraph vm["Ubuntu Server VM (only 22/tcp is reachable)"]
+```mermaid
+flowchart TB
+    B["Browser on the Windows host"]
+    T["SSH client<br/>tunnels 8443 and 9090"]
+
+    subgraph vm["Ubuntu Server VM"]
         SSH["sshd :22<br/>keys only"]
         N["nginx<br/>127.0.0.1:443"]
         C["Cockpit<br/>127.0.0.1:9090"]
-
-        subgraph fpm["PHP 8.5-FPM (www-data)"]
-            P1["Pool: securecore<br/>panel, tickets, portal"]
-            P2["Pool: securecore-assistant<br/>assistant only, 75 s"]
-        end
-
+        P1["PHP-FPM pool: securecore<br/>panel, tickets, portal"]
+        P2["PHP-FPM pool: assistant<br/>/portal/assistant.php"]
         DB[("MariaDB<br/>unix socket, no password")]
         O["Ollama<br/>127.0.0.1:11434<br/>no outbound network"]
-        J["/var/lib/securecore<br/>security.json, scan requests"]
-
-        subgraph sd["systemd units (root, sandboxed)"]
-            COL["security collector<br/>timer, every 30 s"]
-            SCAN["scan.path<br/>on-demand scan"]
-            BAK["database backup<br/>timer, daily"]
-        end
-        F["fail2ban"]
     end
 
     B --> T
@@ -44,18 +32,40 @@ flowchart LR
     SSH --> N
     SSH --> C
     N --> P1
-    N -->|"/portal/assistant.php"| P2
+    N --> P2
     P1 --> DB
     P2 --> DB
-    P2 -->|"HTTP, loopback"| O
-    COL -->|"writes status"| J
-    J -->|"read only"| P1
-    P1 -->|"scan request file"| J
-    J --> SCAN
-    SCAN --> COL
-    BAK --> DB
-    F -.->|"watches logs"| SSH
+    P2 --> O
 ```
+
+**Background jobs.** These run as root in systemd sandboxes, apart from the web process (`www-data`).
+
+```mermaid
+flowchart TB
+    P["Panel (www-data)<br/>admin asks for a scan"]
+    R["Empty request file"]
+    S["securecore-scan.path"]
+    TM["Timer<br/>every 30 s"]
+    COL["Security collector (root)"]
+    J["security.json"]
+    V["Panel (www-data)<br/>shows the status"]
+
+    BT["Timer<br/>daily, 03:30"]
+    BK["Database backup (root)"]
+    F["Compressed dumps<br/>kept for 14 days"]
+
+    P -->|"creates"| R
+    R -->|"is noticed by"| S
+    S --> COL
+    TM --> COL
+    COL -->|"writes"| J
+    J -->|"read only"| V
+
+    BT --> BK
+    BK --> F
+```
+
+fail2ban watches the sshd log separately and does not touch the panel.
 
 The web process never runs anything as root. A root collector writes a JSON file that PHP reads. When an admin
 asks for a scan, PHP only drops a request file and systemd starts the collector.
