@@ -60,8 +60,12 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   `/etc/securecore/VERSION` (`sc_version()`), `README.md` (EN), `LICENSE` (MIT). Testler: frontend 43, filter 23,
   kb_search 38 (geçici MariaDB, root'suz). Kurulum sonrası security_test 140/140,
   assistant_test 54/54; demo verisi yüklü (ticket #16-#24). Uçtan uca testler ticket açar → sonrasında `demo-reset.sh`.
-- **Sıradaki: 4B** — gizli bilgi taraması (git geçmişi dahil), demo hesap şifrelerini `--reset` ile değiştirme, ekran
-  görüntüleri (`docs/screenshots/README.md`), repoyu public yapma; başlamadan kullanıcı onayı.
+- **4B hazırlığı tamamlandı** (2026-12-23, sadece doküman, kurulum gerekmez): geçmişin tamamı (58 commit) regex ile
+  tarandı, gizli bilgi yok (gitleaks henüz çalıştırılmadı). README şeması iki TB şemaya bölündü, `SECURITY.md` İngilizce +
+  `SECURITY.tr.md`, mülakat notları repodan `~/securecore-private/`'a taşındı.
+- **Sıradaki: 4B'nin kalanı** — gitleaks ile ikinci tarama, demo hesap şifrelerini `--reset` ile değiştirme, ekran
+  görüntüleri (`docs/screenshots/README.md`), **notların eski commit'lerden silinip silinmeyeceği kararı**
+  (`git filter-repo` + force push; kullanıcı onayı olmadan geçmişe dokunulmaz), en son repoyu public yapma (onayla).
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -118,7 +122,6 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
 | `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
-| `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
 | `tests/portal/security_test.sh` | Portal + `/tickets/` güvenlik testi (curl; IDOR, realm, roller, CSRF, XSS, limitler); `<A> <B> [admin\|-] [operator viewer]`, şifreler gizli sorulur, giriş başarısızsa durur |
 | `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları; `filter_test.php` (asistan birim testi, DB'siz), `kb_search_test.sh` (KB eşiği, geçici MariaDB; KB/eşik değişince zorunlu), `assistant_test.sh <A> <B>` (uçtan uca; kullanıcı başına sınır yüzünden 10 dk arayla) |
 
@@ -180,7 +183,7 @@ systemctl --failed --no-legend; sudo nginx -t
 - Her tamamlanan adımdan sonra anlamlı commit; **push için kullanıcıya sorulur.**
 - Plan aşamalarının (0, 1A, 1B, 1C, 2, 3, 4) her birinin sonunda durulur: yapılanların özeti,
   test adımları, 2–3 cümlelik mülakat notu (Türkçe); onay olmadan sonraki bölüme geçilmez.
-- Her aşamanın sonunda `docs/mulakat-notlari.md`'ye o aşamanın bölümünü ekle (ne yaptık, neden,
+- Her aşamanın sonunda `~/securecore-private/mulakat-notlari.md`'ye (repo **dışında**, commit edilmez) o aşamanın bölümünü ekle (ne yaptık, neden,
   sorun → çözüm, 2–3 olası mülakat sorusu + kısa cevap).
 
 ## Kod kuralları

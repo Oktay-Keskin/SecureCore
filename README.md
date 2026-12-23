@@ -194,7 +194,7 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 <user>@127.0.0.1
 | `deploy/` | Installation, migration, account and demo scripts; `manifest` sets owner and mode for every file |
 | `database/` | Schema, seed data, migrations and demo tickets |
 | `tests/` | Test suites |
-| `docs/` | Measurements and interview notes (Turkish) |
+| `docs/` | Measurements (Turkish) and screenshots |
 
 ## Lab limitations & next steps
 

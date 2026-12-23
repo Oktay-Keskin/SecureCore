@@ -4,3 +4,7 @@
 .env
 *.log
 __pycache__/
+
+# Özel notlar: repo dışında, ~/securecore-private/ altında tutulur
+docs/mulakat-notlari.md
+securecore-private/
