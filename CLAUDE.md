@@ -189,8 +189,8 @@ systemctl --failed --no-legend; sudo nginx -t
 - JS: sunucudan gelen veri DOM'a **`textContent`** ile yazılır (`innerHTML` sadece sabit şablonlar için).
 - Web süreci (`www-data`) root yetkisi gerektiren hiçbir işlem yapmaz (sudoers girdisi yok);
   gerekiyorsa systemd path/timer + root'un okuduğu istek dosyası deseni kullanılır.
-- Her güvenlik kararı `SECURITY.md`'de gerekçesiyle belgelenir.
-- Güvenlik kararları ve ödünleşimleri: `SECURITY.md` (yeni karar → oraya da yazılır).
+- Her güvenlik kararı gerekçesi ve ödünleşimiyle `SECURITY.md`'de (İngilizce, ana sürüm) belgelenir; aynı commit'te
+  Türkçe `SECURITY.tr.md` de güncellenir (bölüm sırası iki dosyada aynı).
 - **Guard oturumu kapatır** (`session_write_close`): guard'dan sonra `$_SESSION`'a yazan kod oturumu yeniden
   açmalı (örnek: `sc_hd_session_update`), yoksa değişiklik kaybolur (3C-2 mükerrer ticket bulgusu).
 - **Frontend değişikliği → node testi zorunlu:** `node --test tests/frontend/*.test.mjs` (npm paketi yok; sahte DOM +

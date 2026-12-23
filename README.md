@@ -4,7 +4,8 @@ A server monitoring and security panel with an IT help desk, running on a single
 It simulates a small company's IT environment: departments, employees, support staff and administrators.
 
 I built it as an internship portfolio project. The goal is less the feature list than the reasoning: every
-security decision has a written reason and a stated trade-off in [SECURITY.md](SECURITY.md) (in Turkish).
+security decision has a written reason and a stated trade-off in [SECURITY.md](SECURITY.md)
+([Turkish version](SECURITY.tr.md)).
 
 Current version: see [`VERSION`](rootfs/etc/securecore/VERSION). Both sign-in pages and the panel read this file.
 
@@ -105,7 +106,7 @@ asks for a scan, PHP only drops a request file and systemd starts the collector.
 | AI assistant | The model has no tools and never sees other users' data. Its output is untrusted: filtered, then shown as escaped plain text. |
 | Services | The collector, backup and Ollama run in systemd sandboxes. Ollama cannot open outbound connections. |
 
-Reasons, trade-offs and known limits: [SECURITY.md](SECURITY.md).
+Reasons, trade-offs and known limits: [SECURITY.md](SECURITY.md) (Turkish: [SECURITY.tr.md](SECURITY.tr.md)).
 
 ### Demo data and the audit log
 
