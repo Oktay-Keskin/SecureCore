@@ -106,19 +106,28 @@ hasnt "  ham <img onerror> yok" '<img'
 gap
 
 echo "== 5. Normal soru → ticket'a dönüştürme (A, 5. soru)"
-expect "VPN sorusu → 200" "$(ask "$JA" "$TA" "My VPN does not connect from home. What should I do?")" 200
+RUN=$RANDOM   # konu bu çalıştırmaya özel olsun (önceki çalıştırmaların ticket'ları sayılmasın)
+expect "VPN sorusu → 200" "$(ask "$JA" "$TA" "My VPN does not connect from home (test run $RUN). What should I do?")" 200
 has "  model cevabı gösterildi" 'class="answer plain"'
 has "  ilgili KB makalesi" 'VPN does not connect'
 has "  Open a ticket butonu" 'value="ticket"'
-code=$(c "$JA" "$BASE/portal/assistant.php" --data-urlencode "csrf=$TA" -d action=ticket)
-expect "Open a ticket → 303" "$code" 303
-loc=$(location)
+# Çift tıklama: aynı sohbet için EŞZAMANLI iki "Open a ticket" → tam olarak biri 303, diğeri 409.
+# (3C-2 hatası: guard oturumu kapattığı için silme kaydedilmiyor, aynı sohbetten 2 ticket açılıyordu.)
+for i in 1 2; do
+    curl -sk -o /dev/null -D "$WORK/thead$i" -w '%{http_code}' -b "$JA" "$BASE/portal/assistant.php" \
+        --data-urlencode "csrf=$TA" -d action=ticket > "$WORK/tcode$i" &
+done
+wait
+codes="$(cat "$WORK/tcode1") $(cat "$WORK/tcode2")"
+[[ $codes == "303 409" || $codes == "409 303" ]] && ok "çift tıklama → tek ticket ($codes)" || bad "çift tıklama" "$codes"
+loc=$(cat "$WORK/thead1" "$WORK/thead2" | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | head -1)
 [[ $loc =~ ^/portal/ticket\.php\?id=[0-9]+\&created=1$ ]] && ok "  yönlendirme $loc" || bad "  yönlendirme" "$loc"
 expect "  ticket sayfası → 200" "$(c "$JA" "$BASE$loc")" 200
-has "  konu 'Assistant: ...'" 'Assistant: My VPN does not connect'
+has "  konu 'Assistant: ...'" "Assistant: My VPN does not connect from home \\(test run $RUN\\)"
 has "  bot mesajı (Help Desk Assistant)" 'Help Desk Assistant'
-expect "aynı sohbet ikinci kez → 409 (oturumdan silindi)" "$(c "$JA" "$BASE/portal/assistant.php" \
+expect "aynı sohbet sonradan tekrar → 409 (oturumdan silindi)" "$(c "$JA" "$BASE/portal/assistant.php" \
     --data-urlencode "csrf=$TA" -d action=ticket)" 409
+expect "My tickets'ta bu konudan tek ticket" "$(c "$JA" "$BASE/portal/" >/dev/null; grep -c "test run $RUN)" "$WORK/body")" 1
 sleep 5
 
 echo "== 6. Kullanıcı başına hız sınırı"

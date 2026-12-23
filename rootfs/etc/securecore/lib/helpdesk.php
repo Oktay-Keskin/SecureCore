@@ -320,6 +320,46 @@ function sc_hd_ask(PDO $pdo, int $userId, string $question): array {
     ];
 }
 
+/*
+ * Son sohbet oturumda ('hd_last'). DİKKAT: sc_guard() doğrulamadan sonra session_write_close() çağırır;
+ * guard'dan sonra $_SESSION'a yapılan değişiklik DOSYAYA YAZILMAZ (3C-2 hatası: unset kaydedilmiyordu,
+ * aynı sohbetten iki ticket açıldı). Bu yüzden her yazma oturumu kısa süreliğine yeniden açar.
+ * files oturum işleyicisi oturum açıkken dosyada flock(LOCK_EX) tutar → aynı oturumun eşzamanlı
+ * istekleri bu bölümde SIRAYLA geçer; "oku + sil" tek kilit altında = atomik, tek kullanımlık.
+ */
+
+/** Oturumu kilitleyip $fn ile değiştirir, yazıp kilidi bırakır. $fn'in dönüş değerini döndürür. */
+function sc_hd_session_update(callable $fn): mixed {
+    if (session_status() !== PHP_SESSION_ACTIVE && !session_start()) {
+        throw new RuntimeException('session reopen failed');
+    }
+    try {
+        return $fn();
+    } finally {
+        session_write_close();
+    }
+}
+
+/** Son sohbeti yazar (null = siler). */
+function sc_hd_session_put(?array $last): void {
+    sc_hd_session_update(static function () use ($last): void {
+        if ($last === null) {
+            unset($_SESSION['hd_last']);
+        } else {
+            $_SESSION['hd_last'] = $last;
+        }
+    });
+}
+
+/** Son sohbeti ALIR ve aynı kilit altında siler: eşzamanlı ikinci istek null görür. Süresi geçmişse null. */
+function sc_hd_session_take(): ?array {
+    return sc_hd_session_update(static function (): ?array {
+        $last = $_SESSION['hd_last'] ?? null;
+        unset($_SESSION['hd_last']);
+        return is_array($last) && time() - (int) ($last['ts'] ?? 0) <= SC_HD_SESSION_TTL ? $last : null;
+    });
+}
+
 /**
  * Son soru/cevabı ticket'a dönüştürür. Metin FORMDAN DEĞİL oturumdan gelir: kullanıcı sahte bir
  * "bot" mesajı yazamaz. Bot cevap üretemediyse bot mesajı neden üretemediğini söyler.

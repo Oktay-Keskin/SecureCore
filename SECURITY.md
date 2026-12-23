@@ -243,6 +243,16 @@ düz metin cevap. Kod: `lib/helpdesk.php`, `portal/assistant.php`, talimat `prom
   ticket butonu. Portalın geri kalanı etkilenmez.
 - Model beklenirken PHP oturum kilidi bırakılır (`session_write_close`): kullanıcının diğer sekmeleri donmaz.
 
+### Bulgu: aynı sohbetten iki ticket açılıyordu (tek kullanımlık değildi)
+Test, ikinci "Open a ticket" isteğinde 409 yerine 303 aldı; DB'de aynı saniyede iki ticket vardı. Kök neden:
+`sc_guard()` doğrulamadan sonra `session_write_close()` çağırıyor (kilit erken bırakılsın diye); guard'dan
+sonra `$_SESSION`'dan yapılan `unset` sadece bellekte kalıyor, dosyaya yazılmıyordu. Sadece silmeyi kaydetmek
+de yetmezdi: eşzamanlı iki istek (çift tıklama) guard'dan sonra ikisi de bellekte sohbeti görür.
+Çözüm (`sc_hd_session_take`): oturum kısa süreliğine yeniden açılır; files işleyicisi açık oturum dosyasında
+`flock(LOCK_EX)` tutar → aynı oturumun istekleri sırayla geçer, "oku + sil" tek kilit altında = atomik.
+Ticket açılamazsa (örn. 10 dk'da 5 sınırı) sohbet oturuma geri konur. Test: paralel iki istek → tam olarak bir
+303 + bir 409. Ders: guard'dan sonra oturuma yazan her kod oturumu açıkça yeniden açmalı.
+
 ### Ayrı FPM havuzu: `securecore-assistant` (neden havuz geneli değil)
 Model cevabı ~40 sn'ye kadar sürebiliyor; ana havuzda `request_terminate_timeout = 30s`. Bu ayar **sadece
 havuz düzeyinde** verilebilir (script bazlı karşılığı yok). Havuz geneline 75 sn vermek, panel/portalın

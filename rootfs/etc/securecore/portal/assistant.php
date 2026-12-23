@@ -23,11 +23,6 @@ $question = '';
 $result   = null;
 $waitSec  = 0;
 
-// Süresi geçmiş son sohbet oturumdan silinir
-if (isset($_SESSION['hd_last']) && time() - (int) $_SESSION['hd_last']['ts'] > SC_HD_SESSION_TTL) {
-    unset($_SESSION['hd_last']);
-}
-
 try {
     $pdo = sc_db();
 
@@ -36,24 +31,26 @@ try {
         $action = $_POST['action'] ?? '';
 
         if ($action === 'ticket') {
-            $last = $_SESSION['hd_last'] ?? null;
-            if (!is_array($last)) {
+            // Tek kullanımlık: al + sil oturum kilidi altında (çift tıklama / eşzamanlı istek → biri 409)
+            $last = sc_hd_session_take();
+            if ($last === null) {
                 http_response_code(409);
                 $error = 'There is no recent assistant conversation to convert. Ask a question first, or use the ticket form on My tickets.';
             } else {
                 try {
                     $id = sc_hd_to_ticket($pdo, $userId, $last);
-                    unset($_SESSION['hd_last']);
                     sc_audit($pdo, 'HELPDESK_TICKET_CREATED', $userId, "Ticket #{$id} from assistant (outcome={$last['outcome']})");
                     header('Location: /portal/ticket.php?id=' . $id . '&created=1', true, 303);
                     exit;
                 } catch (ScTicketError $e) {
+                    // Ticket açılamadı (örn. 10 dk'da 5 ticket sınırı): sohbet kaybolmasın, geri konur
+                    sc_hd_session_put($last);
                     http_response_code($e->httpCode);
                     $error = $e->getMessage();
                 }
             }
         } elseif ($action === 'ask') {
-            unset($_SESSION['hd_last']);   // önceki sohbet bırakılmaz
+            sc_hd_session_put(null);   // önceki sohbet bırakılmaz (hata olsa bile)
             try {
                 $question = sc_hd_question($_POST['question'] ?? null);
                 $waitSec  = sc_hd_rate_wait($pdo, $userId);
@@ -62,24 +59,22 @@ try {
                     sc_audit($pdo, 'HELPDESK_RATE_LIMITED', $userId, "wait={$waitSec}s");
                     $error = "You are asking questions too quickly. Please wait {$waitSec} seconds, or open a ticket on My tickets.";
                 } else {
-                    // Model 60 sn'ye kadar sürebilir: oturum kilidi bırakılır, kullanıcının diğer
-                    // portal sekmeleri beklemesin. Sonuç yazmak için oturum sonra yeniden açılır.
-                    session_write_close();
+                    // Model 60 sn'ye kadar sürebilir: oturum burada KAPALI (guard kapattı) → kilit
+                    // tutulmaz, kullanıcının diğer sekmeleri beklemez. Sonuç kısa bir yeniden açmayla yazılır.
                     $result = sc_hd_ask($pdo, $userId, $question);
-                    session_start();
 
                     http_response_code(match ($result['outcome']) {
                         'ok', 'no_kb', 'blocked' => 200,
                         'timeout' => 504,
                         default => 503,
                     });
-                    $_SESSION['hd_last'] = [
+                    sc_hd_session_put([
                         'ts'       => time(),
                         'question' => $question,
                         'answer'   => $result['answer'],
                         'outcome'  => $result['outcome'],
                         'category' => $result['articles'][0]['category'] ?? 'other',
-                    ];
+                    ]);
                 }
             } catch (ScTicketError $e) {
                 http_response_code($e->httpCode);
