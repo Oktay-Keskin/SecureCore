@@ -54,12 +54,13 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   Sohbet DB'ye yazılmaz (oturumda ≤15 dk). Bulgu: guard oturumu kapattığı için `unset` kaydedilmiyordu →
   mükerrer ticket; `sc_hd_session_take` (oturum kilidi altında oku+sil). Test: filter_test, assistant_test 54/54,
   security_test 140/140. Demo verisinde mükerrer ticket #10 var (silinemez; 4'teki sıfırlama script'i).
-- **Sıradaki: Aşama 4 (vitrin)** — README (mimari Mermaid, kurulum, tünel), tek sürüm kaynağı, demo hesap/veri
-  sıfırlama; plan dosyasına bakılır; başlamadan kullanıcı onayı.
-- **Aşama 4 notu:** sürüm metni tutarsız — giriş sayfalarında "SecureCore V3.0", panelde "Version 1.1".
-  Tek sürüm kaynağına bağlanacak (örn. `/etc/securecore/version` → PHP şablonlara basar).
-  Demo hesaplarının (çalışan/operator/viewer/admin) şifreleri yayından önce `--reset` ile değiştirilecek;
-  demo verisini (ticket'lar, test kayıtları) sıfırlayan bir script yazılacak.
+- **4A yazıldı** (2026-12-23, commit edildi; **sisteme kurulum + uçtan uca testler + push bekliyor**): `deploy/demo-reset.sh`
+  (alice/bob/itsupport, 9 demo ticket; audit'e tek `DEMO_RESET` satırı ekler, numaraları sıfırlamaz), KB konu eşiği
+  (migration 006 `ft_kb_keywords`, `kb_min_score = 0.4`; önce migrate, sonra install), sürüm tek kaynak
+  `/etc/securecore/VERSION` (`sc_version()`), `README.md` (EN), `LICENSE` (MIT). Testler: frontend 43, filter 23,
+  kb_search 38 (geçici MariaDB, root'suz). Kurulumdan sonra: security_test 140 + assistant_test 54, en son `demo-reset.sh`.
+- **Sıradaki: 4B** — gizli bilgi taraması (git geçmişi dahil), demo hesap şifrelerini `--reset` ile değiştirme, ekran
+  görüntüleri (`docs/screenshots/README.md`), repoyu public yapma; başlamadan kullanıcı onayı.
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
@@ -112,17 +113,19 @@ ssh -p 2222 -L 8443:127.0.0.1:443 -L 9090:127.0.0.1:9090 istadmin@127.0.0.1
 | `deploy/provision.sh` | rootfs dışı parçalar: gruplar/kullanıcılar, /srv klasörleri, DB+yetkiler, TLS |
 | `deploy/create-employee.sh` | Portal çalışanı oluşturur (`<user> <it\|hr\|finance\|management>`) / `--reset`; rol hep `employee` |
 | `deploy/create-admin.sh` | Panel kullanıcısı oluşturur (`--role admin\|operator\|viewer`, varsayılan admin) / `--reset` ile şifre sıfırlar (gizli okunur, eski oturumları düşürür) |
+| `deploy/demo-reset.sh` | TÜM ticket'ları siler, `database/demo_tickets.sql`'i yükler (`--dry-run`; yedek + `RESET` onayı; audit_logs'a sadece ekler) |
 | `deploy/migrate.sh` | `database/migrations/NNN_*.sql` uygular (önce DB yedeği) |
 | `deploy/sql/grants.sql` | `www-data` için en az yetkili GRANT'ler |
 | `database/schema.sql`, `seed.sql` | Başlangıç şeması + roller/departmanlar (kullanıcı/hash YOK) |
 | `docs/mulakat-notlari.md` | Aşama aşama mülakat notları (ne/neden/sorun→çözüm/sorular) |
 | `tests/portal/security_test.sh` | Portal + `/tickets/` güvenlik testi (curl; IDOR, realm, roller, CSRF, XSS, limitler); `<A> <B> [admin\|-] [operator viewer]`, şifreler gizli sorulur, giriş başarısızsa durur |
-| `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları; `filter_test.php` (asistan birim testi, DB'siz), `assistant_test.sh <A> <B>` (uçtan uca; kullanıcı başına sınır yüzünden 10 dk arayla) |
+| `tests/helpdesk/` | Ollama ölçüm script'i (`bench.py`), TR/EN soru seti, 3A sonuçları; `filter_test.php` (asistan birim testi, DB'siz), `kb_search_test.sh` (KB eşiği, geçici MariaDB; KB/eşik değişince zorunlu), `assistant_test.sh <A> <B>` (uçtan uca; kullanıcı başına sınır yüzünden 10 dk arayla) |
 
 Panel kodu (web kökü **dışında**, `/etc/securecore/`):
 | Dosya | Görev |
 |---|---|
-| `auth.php` | PDO bağlantısı, oturum ayarları, CSRF |
+| `auth.php` | PDO bağlantısı, oturum ayarları, CSRF, `sc_version()` |
+| `VERSION` | Sürümün tek kaynağı (giriş sayfaları + panel) |
 | `guard.php` | `sc_guard(realm, [roller])` → `sc_require_admin()` / `sc_require_panel([...])` / `sc_require_employee()`: `SC_REALM_ROLES`, oturum süresi + her istekte DB'den aktiflik/rol/şifre değişimi; rol yetmezse 403 |
 | `dashboard.php` | `/` → `index.html` şablonu (`{{CSRF_TOKEN}}`, `{{USERNAME}}` kaçışlanarak) |
 | `api/status.php` | `GET /api/status.php` → modülleri birleştirip JSON döner |

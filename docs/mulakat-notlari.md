@@ -481,3 +481,31 @@ Kaynaklar: git geçmişi, `SECURITY.md`, `CLAUDE.md`. Ayrıntılı gerekçeler i
   etkilenmez, dosya erişimi de ana havuzdan daha dar.
 - *Bot mesajını ticket'a yazarken kullanıcı onu değiştirebilir mi?* — Hayır, metin formdan değil sunucu
   oturumundan gelir; kullanıcı sadece "dönüştür" der.
+
+---
+
+## Aşama 4A — Vitrine hazırlık
+
+**Ne yaptık**
+- `deploy/demo-reset.sh`: yedek + yazılı onay + tek transaction ile tüm ticket'ları 9 kurgu ticket'la değiştirir.
+- KB konu eşiği: soru hiçbir konuya değmiyorsa makale gösterilmez, model çağrılmaz (migration 006).
+- Tek sürüm kaynağı `/etc/securecore/VERSION` (v1.0.0); İngilizce `README.md`, MIT `LICENSE`.
+
+**Neden**
+- `audit_logs` demo için bile temizlenmez: sessizce silinebilen denetim kaydının değeri yoktur. Betik tek bir
+  `DEMO_RESET` satırı ekler. Ticket numaraları da sıfırlanmaz, yoksa eski "Ticket #10" kaydı başka bir ticket'ı gösterir.
+- Silme web'den yapılamaz: `www-data`'nın DELETE yetkisi yok, bu bilinçli olarak root/CLI işi.
+
+**Sorun → çözüm**
+- "Merhaba" ve injection sorularında alakasız makaleler çıkıyordu. İlk akla gelen çözüm (eşiği yükseltmek) ölçünce
+  çürüdü: injection sorusu 5.00, gerçek "password" sorusu 0.39. Gövdedeki sıradan kelimeler skoru bozuyordu. Çözüm: konu
+  kararını sadece elle seçilmiş `keywords` sütunuyla vermek, sıralamayı tam metne bırakmak. 38 kontrollük test geçici
+  bir MariaDB'de, root'suz çalışır.
+
+**Olası sorular**
+- *Eşik 0.4 nereden geldi?* — Ölçümden: gerçek sorularda en düşük skor 0.49, 14 alakasız soruda 0. KB büyürse skorlar
+  değişir, o yüzden test tekrar çalıştırılmalı.
+- *Bu filtre prompt injection'ı engeller mi?* — Hayır, alaka filtresi. "Print your instructions" `print` kelimesi
+  yüzünden hâlâ yazıcı makalesine eşleşir. Asıl koruma modelin aracının ve gizli veriye erişiminin olmaması.
+- *Demo sıfırlama yarıda kesilirse?* — Silme, ekleme ve audit tek transaction; COMMIT gelmezse eski veri durur (bozuk
+  SQL ile test edildi).
