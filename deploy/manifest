@@ -29,6 +29,8 @@
 # --- Panel arka ucu (web kökü DIŞINDA; tarayıcıdan doğrudan erişilemez)
 d /etc/securecore                                        root  www-data 0750 none
 f /etc/securecore/auth.php                               root  www-data 0640 none
+# Sürümün tek kaynağı (giriş sayfaları + panel buradan okur)
+f /etc/securecore/VERSION                                root  www-data 0640 none
 f /etc/securecore/guard.php                              root  www-data 0640 none
 f /etc/securecore/dashboard.php                          root  www-data 0640 none
 f /etc/securecore/logout.php                             root  www-data 0640 none

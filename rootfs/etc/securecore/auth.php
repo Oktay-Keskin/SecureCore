@@ -50,6 +50,12 @@ function sc_session(string $realm = 'admin'): void {
     header('Cache-Control: no-store');
 }
 
+/** Sürümün TEK kaynağı /etc/securecore/VERSION (repo: rootfs/etc/securecore/VERSION). Örn. "v1.0.0". */
+function sc_version(): string {
+    $v = trim((string) @file_get_contents('/etc/securecore/VERSION'));
+    return preg_match('/^\d+\.\d+\.\d+$/', $v) ? 'v' . $v : 'v?';   // eksik/bozuk dosya sayfayı düşürmez
+}
+
 function sc_csrf(): string {
     if (empty($_SESSION['csrf'])) {
         $_SESSION['csrf'] = bin2hex(random_bytes(32));

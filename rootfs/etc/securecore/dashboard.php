@@ -18,5 +18,6 @@ $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 
 echo strtr($html, [
     '{{CSRF_TOKEN}}' => $e((string) ($_SESSION['csrf'] ?? '')),
+    '{{VERSION}}'    => $e(sc_version()),
     '{{USERNAME}}'   => $e((string) ($_SESSION['username'] ?? '')),
 ]);

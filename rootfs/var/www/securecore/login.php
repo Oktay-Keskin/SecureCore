@@ -119,7 +119,7 @@ $notice = ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['expired'] ?? '') === 
     <footer>
         Encrypted Connection
         <p class="subtitle">
-            SecureCore V3.0 | Authorized Personnel Only
+            SecureCore <?= sc_version() ?> | Authorized Personnel Only
         </p>
     </footer>
 
