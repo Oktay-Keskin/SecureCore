@@ -207,6 +207,60 @@ Sunucuda üretilen sayfalar (JS yok), portalla ortak `h()` ve CSRF kontrolü.
 - Doğrulama: `tests/portal/security_test.sh` bölüm 0 + 11 (toplam 140 kontrol). Hesaplardan birinin girişi
   başarısızsa test başta durur (zincirleme FAIL yerine).
 
+## Portal IT asistanı (Aşama 3C-2)
+Akış: soru → MariaDB FULLTEXT ile en fazla 3 KB makalesi → Ollama (`127.0.0.1:11434`, `qwen2.5:1.5b`) →
+düz metin cevap. Kod: `lib/helpdesk.php`, `portal/assistant.php`, talimat `prompts/system.en.txt`.
+
+### Güven modeli: model çıktısı güvenilmez veridir
+- **Modelin aracı yok.** Shell, DB, HTTP erişimi yok; sadece metin üretir. Ticket'ı model değil, kullanıcının
+  "Open a ticket" butonu + PHP açar. En kötü prompt injection sonucu = kötü bir metin; işlem yapılamaz.
+- **Prompt'a giren veri sınırlı.** Sistem talimatı (dosya), KB makaleleri (migration 005, güvenilir) ve soru.
+  Kullanıcı adı, ticket, başka kullanıcı verisi asla girmez → "başkalarının ticket'larını göster" yapısal
+  olarak imkânsız (modelin bilmediği bir şeyi sızdırması mümkün değil).
+- **Bölümler ayrı mesaj:** `system` (talimat) / `system` (KB) / `user` (soru). Talimat, sorunun talimat
+  olmadığını söyler. Ayrıca sorudan sohbet şablonu belirteçleri (`<|im_start|>`, `[INST]`…) silinir:
+  Ollama bunları metin değil rol sınırı olarak yorumlayabilir → kullanıcı sahte bir "system" mesajı açamaz.
+- **Çıktı:** `h()` ile düz metin (`white-space: pre-wrap`); HTML/link/markdown render edilmez, sayfada JS yok
+  (CSP `script-src 'self'`). Üstüne deterministik içerik filtresi: şifre/MFA kodu isteyen ya da yapılmamış
+  bir işlemi iddia eden ("I have reset…", "your account has been unlocked") cevap gösterilmez, yerine sabit
+  güvenli mesaj + KB makaleleri. Ödünleşim: yanlış pozitif olabilir (güvenli taraf); regex bir dil modeli
+  kadar esnek değildir, asıl garanti yukarıdaki yapısal sınırlardır. Birim testi `tests/helpdesk/filter_test.php`.
+- **KB içeriği de savunmanın parçası:** makaleler "IT asla şifre istemez" ve "asistan işlem yapamaz" der;
+  oltalama makalesi önce ağdan ayır/bildir sırasını sabitler (3A'da model sırayı karıştırmıştı).
+- KB eşleşmesi yoksa model **çağrılmaz** (uydurma cevap yok, CPU harcanmaz); Türkçe soru için makalelerin
+  `keywords` sütununda TR karşılıklar var, cevap İngilizce (3A dil kararı).
+- `endpoint` ini'den gelse de PHP sadece `http` + loopback hostuna gider; yönlendirme izlenmez, proxy yok
+  (ini www-data'ya salt okunur; bu ikinci katman).
+
+### Dayanıklılık
+- **Aynı anda tek model isteği:** `flock(LOCK_EX|LOCK_NB)` (kilit dosyası `helpdesk.ini`, salt okunur açılır →
+  www-data'ya yazılabilir yeni yol gerekmez). İkinci istek beklemez, hemen "meşgul" (503). Süreç ölürse
+  çekirdek kilidi bırakır.
+- **Kullanıcı başına sınır:** 10 dk'da 5 soru + iki soru arası 20 sn (`helpdesk.ini`). Sayım kullanıcının
+  `HELPDESK_ASKED` audit kayıtlarından → yeni tablo/yetki yok. nginx'te ayrıca kaba, genel bir kova
+  (`securecore_assistant`, 12/dk; herkes 127.0.0.1 olduğu için fiilen ortak — yerel LLM tek kaynak).
+- Ollama kapalı (503), zaman aşımı (504), `token repeat limit` (503): anlaşılır mesaj + KB makaleleri +
+  ticket butonu. Portalın geri kalanı etkilenmez.
+- Model beklenirken PHP oturum kilidi bırakılır (`session_write_close`): kullanıcının diğer sekmeleri donmaz.
+
+### Ayrı FPM havuzu: `securecore-assistant` (neden havuz geneli değil)
+Model cevabı ~40 sn'ye kadar sürebiliyor; ana havuzda `request_terminate_timeout = 30s`. Bu ayar **sadece
+havuz düzeyinde** verilebilir (script bazlı karşılığı yok). Havuz geneline 75 sn vermek, panel/portalın
+takılan her isteğinin de 75 sn worker tutması demekti. Bunun yerine:
+- `pool.d/securecore-assistant.conf`: 75 sn, `pm.max_children = 2` (biri modelde, biri "meşgul" cevabı için),
+  ana havuzdan **daha dar** `open_basedir` (`/etc/securecore/` + oturumlar), `post_max_size 16K`.
+- nginx: sadece `location = /portal/assistant.php` bu sokete gider ve sadece orada `fastcgi_read_timeout 75s`.
+- Ana havuz (5 worker, 30 sn) asistan ne kadar yüklenirse yüklensin etkilenmez.
+- `disable_functions` havuza değil FPM geneline (2A dersi: paylaşımlı opcache); yeni havuz ekleme reload ile yeterli.
+
+### Gizlilik
+- Sohbet DB'ye yazılmaz. Audit'e sadece meta veri: `outcome`, soru uzunluğu, süre (ms), KB id'leri, token sayısı.
+- Ticket'a dönüştürmek için son soru/cevap **sadece PHP oturumunda** en fazla 15 dk tutulur; yeni soru,
+  dönüştürme veya çıkışla silinir. Ödünleşim: o süre boyunca oturum dosyasında (`/var/lib/php/sessions`,
+  sadece www-data/root) durur. Bot mesajı formdan değil oturumdan alınır → kullanıcı sahte bir "bot" cevabı
+  yazamaz.
+- Ticket'a dönüştürülünce soru `sender=user`, cevap `sender=bot` (user_id NULL) aynı transaction'da yazılır.
+
 ## Süreç izolasyonu (Aşama 2A)
 ### PHP-FPM: SecureCore'a özel havuz
 - nginx panel isteklerini sadece `securecore` havuzuna (`/run/php/php8.5-fpm-securecore.sock`) gönderir.
