@@ -90,7 +90,7 @@ Demo data only.
 | | |
 |---|---|
 | **Dashboard**<br>[![Dashboard](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png) | **Security findings**<br>[![Security findings](docs/screenshots/security.png)](docs/screenshots/security.png) |
-| **Ticket list (IT staff)**<br>[![Ticket list (IT staff)](docs/screenshots/tickets.png)](docs/screenshots/tickets.png) | **Ticket created from the assistant (#19) in the staff list**<br>[![Ticket created from the assistant (#19) in the staff list](docs/screenshots/ticket-assistant.png)](docs/screenshots/ticket-assistant.png) |
+| **Ticket list (IT staff)**<br>[![Ticket list (IT staff)](docs/screenshots/tickets.png)](docs/screenshots/tickets.png) | **Ticket created from the assistant (#19), employee view**<br>[![Ticket created from the assistant (#19), employee view](docs/screenshots/ticket-assistant.png)](docs/screenshots/ticket-assistant.png) |
 | **Employee portal**<br>[![Employee portal](docs/screenshots/portal.png)](docs/screenshots/portal.png) | **IT assistant**<br>[![IT assistant](docs/screenshots/assistant.png)](docs/screenshots/assistant.png) |
 
 ## Security design

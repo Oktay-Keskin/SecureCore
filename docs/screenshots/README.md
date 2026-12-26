@@ -8,7 +8,7 @@ real names, addresses and browser bookmarks before committing it.
 | `dashboard.png` | `/` | admin |
 | `security.png` | `/#security` | admin |
 | `tickets.png` | `/tickets/` | operator |
-| `ticket-assistant.png` | the ticket created from the assistant | operator |
+| `ticket-assistant.png` | `/portal/`, the ticket created from the assistant | employee |
 | `portal.png` | `/portal/` | employee |
 | `assistant.png` | `/portal/assistant.php` with an answer | employee |
 

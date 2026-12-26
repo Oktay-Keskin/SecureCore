@@ -66,8 +66,7 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
 - **4B ekran görüntüleri + tarama tamamlandı** (2026-12-26): gitleaks 8.30.1 ile 61 commit + çalışma dizini tarandı,
   bulgu yok. 6 görüntü README'ye bağlandı, `optipng` ile kayıpsız küçültüldü (3.2 → 2.4 MB). Karar (kullanıcı): geçmişe
   dokunulmaz — eski commit'lerdeki mülakat notları ve commit e-postası olduğu gibi kalır.
-- **Sıradaki:** `ticket-assistant.png`'yi ticket detay sayfasından yeniden çekme (şu an liste görünüyor), demo hesap
-  şifrelerini `--reset` ile değiştirme (yapıldıysa buradan sil), repoyu public yapma (**kullanıcı GitHub'dan kendisi yapar**).
+- **Sıradaki:** demo hesap şifrelerini `--reset` ile değiştirme (yapıldıysa buradan sil), repoyu public yapma (**kullanıcı GitHub'dan kendisi yapar**).
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
