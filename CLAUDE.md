@@ -68,7 +68,8 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
   dokunulmaz — eski commit'lerdeki mülakat notları ve commit e-postası olduğu gibi kalır.
 - **Repo public** (2026-12-26, kullanıcı yaptı; girişsiz erişim doğrulandı): https://github.com/Oktay-Keskin/SecureCore
   Bundan sonra her push herkese açıktır → push öncesi `gitleaks git --log-opts=--all --redact .` çalıştırılır.
-- **Açık kalan:** demo hesap şifrelerini `--reset` ile değiştirme (yapıldığı teyit edilmedi; yapıldıysa buradan sil).
+- **4B tamamlandı → Aşama 4 ve plan kapandı** (2026-12-26): hesap şifreleri yayın sonrası değiştirildi (kullanıcı teyit etti).
+  Planda açık iş yok; olası sonraki adımlar `README.md` → "Lab limitations & next steps".
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon
