@@ -63,9 +63,11 @@ güvenlik paneli. Staj portfolyo projesidir: **her değişikliğin nedeni anlat�
 - **4B hazırlığı tamamlandı** (2026-12-23, sadece doküman, kurulum gerekmez): geçmişin tamamı (58 commit) regex ile
   tarandı, gizli bilgi yok (gitleaks henüz çalıştırılmadı). README şeması iki TB şemaya bölündü, `SECURITY.md` İngilizce +
   `SECURITY.tr.md`, mülakat notları repodan `~/securecore-private/`'a taşındı.
-- **Sıradaki: 4B'nin kalanı** — gitleaks ile ikinci tarama, demo hesap şifrelerini `--reset` ile değiştirme, ekran
-  görüntüleri (`docs/screenshots/README.md`), **notların eski commit'lerden silinip silinmeyeceği kararı**
-  (`git filter-repo` + force push; kullanıcı onayı olmadan geçmişe dokunulmaz), en son repoyu public yapma (onayla).
+- **4B ekran görüntüleri + tarama tamamlandı** (2026-12-26): gitleaks 8.30.1 ile 61 commit + çalışma dizini tarandı,
+  bulgu yok. 6 görüntü README'ye bağlandı, `optipng` ile kayıpsız küçültüldü (3.2 → 2.4 MB). Karar (kullanıcı): geçmişe
+  dokunulmaz — eski commit'lerdeki mülakat notları ve commit e-postası olduğu gibi kalır.
+- **Sıradaki:** `ticket-assistant.png`'yi ticket detay sayfasından yeniden çekme (şu an liste görünüyor), demo hesap
+  şifrelerini `--reset` ile değiştirme (yapıldıysa buradan sil), repoyu public yapma (**kullanıcı GitHub'dan kendisi yapar**).
 
 **Öğrenilen ders (2A): PHP-FPM'de havuz bazlı `disable_functions` KULLANILMAZ.** OPcache belleği bir
 master'daki tüm havuzlarda ortaktır; havuz bazlı `disable_functions` sadece o havuzun fonksiyon

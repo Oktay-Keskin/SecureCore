@@ -12,4 +12,5 @@ real names, addresses and browser bookmarks before committing it.
 | `portal.png` | `/portal/` | employee |
 | `assistant.png` | `/portal/assistant.php` with an answer | employee |
 
-Then replace the placeholder table in the main `README.md` with the images.
+The main `README.md` shows these files. After replacing one, shrink it without quality loss:
+`optipng -o5 docs/screenshots/<file>.png`
